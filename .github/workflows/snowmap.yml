@@ -1,0 +1,29 @@
+# GitHub Action für das öffentliche Daten-Repo (dort als .github/workflows/snowmap.yml ablegen, build.py daneben nach scripts/).
+# Rechnet alle 3 Stunden die Niederschlagskarten neu und legt sie im Ordner snow/ ab. Die App liest
+# https://raw.githubusercontent.com/<Konto>/<Repo>/main/snow/index.json (Build-Variable VITE_SNOWMAP_URL = Ordneradresse).
+name: Niederschlagskarten
+on:
+  schedule:
+    - cron: '25 1,4,7,10,13,16,19,22 * * *'   # UTC; die Läufe von GeoSphere (00, 03, … UTC) sind rund 1 bis 1,5 h später abrufbar
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: snowmap
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60   # der Data Hub antwortet zeitweise langsam (dann bis zu 45 Minuten)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install netCDF4 numpy pillow
+      - run: python3 scripts/build.py snow
+      - name: Geänderte Bilder ablegen
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add snow scripts/dem.npz   # dem.npz = Höhenmodell, entsteht beim ersten Lauf und bleibt dann gleich
+          git diff --cached --quiet || git commit -m "Niederschlagskarten $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push

@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Neuschnee- und Niederschlagskarten für Austria Outdoor.
+
+Holt die stündliche Prognose (Niederschlag `tp`, Schneefall `sf`, Schneefallgrenze `snowlmt`) aus dem 1-km-Modell von GeoSphere Austria
+(Data Hub, nwp-v2-1h-1km, CC BY 4.0), summiert sie je Tag von 07 bis 07 Uhr (Europe/Vienna) und über den ganzen
+Prognosezeitraum und schreibt je Zeitraum ein kleines PNG-Bild (Neuschnee pink, Regen blau) sowie eine index.json in den Zielordner.
+
+Gelände: Das Modell kennt je 1-km-Zelle nur eine mittlere Höhe. Für das Bild wird der Schneeanteil je Stunde mit einem
+feineren Höhenmodell (Terrain Tiles, rund 500 m) nachgeführt: liegt ein Bildpunkt tiefer als seine Zelle, fällt dort mehr Regen,
+liegt er höher, mehr Schnee. So bleibt der Talboden blau, während der Hang darüber pink wird. Die Mengen des Modells bleiben
+im Mittel erhalten. Das Höhenmodell wird einmal geholt und neben diesem Skript abgelegt (dem.npz, rund 1,4 MB).
+
+Aufruf:  python3 build.py <Zielordner>        (braucht: pip install netCDF4 numpy pillow)
+Läuft alle 3 Stunden per GitHub Action im öffentlichen Daten-Repo (siehe workflow.yml und README.md).
+Abrufe: rund 60 je Lauf (Grenze des Data Hub: 240 je Stunde und 1 Mio. Datenpunkte je Abruf).
+"""
+import datetime as dt, io, json, math, os, sys, tempfile, time, urllib.request
+from zoneinfo import ZoneInfo
+import netCDF4, numpy as np
+from PIL import Image
+
+API = 'https://dataset.api.hub.geosphere.at/v1/grid/forecast/nwp-v2-1h-1km'
+UA = 'austria-outdoor-snowmap/1 (+https://github.com/LK3D/austria-outdoor-data)'
+BBOX = (45.9, 8.9, 49.4, 17.6)  # Süd, West, Nord, Ost: Österreich mit Rand
+PARS = {'precip': 'tp', 'snow': 'sf', 'lim': 'snowlmt'}  # Niederschlag und Schneefall in kg/m² in der letzten Stunde, Schneefallgrenze in m
+DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'  # Terrain Tiles (Mapzen, AWS Open Data)
+DEM_Z = 9      # Kachelstufe des Höhenmodells (rund 200 m je Punkt), wird auf das Bildraster gemittelt
+MELT = 400     # m: Höhenspanne, über die Schnee in Regen übergeht (Schmelzschicht)
+LIM_UP = 250   # m: im Modell fällt im Mittel rund 250 m über seiner Schneefallgrenze halb Schnee, halb Regen (am Lauf 20.12.2026 nachgemessen)
+# Eine Karte für beides: Wo mindestens die Hälfte des Niederschlags als Schnee fällt, zeigt sie Neuschnee in cm (pink),
+# sonst Regen in mm (blau). 1 kg/m² Schneefall ≈ 1 cm Neuschnee (Faustregel 1:10).
+STOPS = [1, 5, 10, 20, 40, 70]          # Stützstellen der Farbverläufe (cm bzw. mm), darunter läuft die Deckkraft aus
+SNOW = ['#ffe3f1', '#fbb1d6', '#f074b4', '#d63a93', '#a4197a', '#5e0f5c']
+RAIN = ['#dcedfb', '#a9d3f5', '#62aee9', '#2f83d3', '#1c5aa8', '#123a73']
+MIN = 0.5      # unter diesem Wert durchsichtig
+SHADES = 16    # Farbstufen je Art im Bild (Palette); die App zeichnet das Bild weich interpoliert
+SCALE = 2      # Bildpunkte je Gitterpunkt (1 km): 2 = rund 500 m, damit Täler und Hänge getrennt bleiben
+ALPHA = 215
+FADE = 48      # Breite des auslaufenden Rands in Bildpunkten
+TZ = ZoneInfo('Europe/Vienna')
+DAY_START = 7  # Uhr Ortszeit: Tageskarten laufen von 07 bis 07 Uhr
+MIN_HOURS = 3  # kürzere Teilfenster am Rand weglassen
+CHUNK = 3      # Stunden je Abruf (Grenze 1 Mio. Datenpunkte)
+UTC = dt.timezone.utc
+
+
+def get(url, tries=4):
+    for k in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=120) as r:
+                return r.read()
+        except Exception as e:  # Netzfehler oder Drosselung: kurz warten, neu versuchen
+            if k == tries - 1:
+                raise
+            print('Wiederhole nach Fehler:', e, flush=True)
+            time.sleep(5 * (k + 1))
+
+
+def windows(times, now_local=None):
+    """Stunden (UTC, Ende des jeweiligen Stundenwerts) → Tagesfenster [(von, bis, teilweise)] von 07 bis 07 Uhr Ortszeit.
+    Ein Stundenwert mit Zeit t gehört zum Fenster, wenn von < t <= bis."""
+    if not times:
+        return []
+    first = times[0] - dt.timedelta(hours=1)
+    loc = first.astimezone(TZ)
+    start = loc.replace(hour=DAY_START, minute=0, second=0, microsecond=0)
+    if start > loc:
+        start -= dt.timedelta(days=1)
+    out = []
+    while True:
+        # mit Wanduhr rechnen, damit das Fenster auch bei der Zeitumstellung um 07 Uhr endet
+        nxt = (start.replace(tzinfo=None) + dt.timedelta(days=1)).replace(tzinfo=TZ)
+        a, b = max(start.astimezone(UTC), first), min(nxt.astimezone(UTC), times[-1])
+        if b <= a:
+            break
+        n = sum(1 for t in times if a < t <= b)
+        if n >= MIN_HOURS:
+            out.append((a, b, a > start.astimezone(UTC) or b < nxt.astimezone(UTC)))
+        if nxt.astimezone(UTC) >= times[-1]:
+            break
+        start = nxt
+    return out
+
+
+def shade(v):
+    """Wert → Farbstufe 0 (durchsichtig) bis SHADES; logarithmisch zwischen MIN und der letzten Stützstelle"""
+    x = np.log(np.maximum(v, 1e-6) / MIN) / math.log(STOPS[-1] / MIN)
+    return np.where(v < MIN, 0, np.clip(np.ceil(x * SHADES), 1, SHADES)).astype(np.uint8)
+
+
+def palette():
+    """Palette: 0 durchsichtig, 1..SHADES Schnee, SHADES+1..2*SHADES Regen → (RGB-Liste, Alpha-Bytes)"""
+    rgb = lambda c: [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+    xs = [math.log(x / MIN) / math.log(STOPS[-1] / MIN) for x in STOPS]
+    pal, alpha = [0, 0, 0], [0]
+    for cols in (SNOW, RAIN):
+        C = np.array([rgb(c) for c in cols], float)
+        for k in range(1, SHADES + 1):
+            x = (k - 0.5) / SHADES
+            pal += [int(round(np.interp(x, xs, C[:, q]))) for q in range(3)]
+            alpha.append(int(round(ALPHA * min(1, 0.45 + 0.55 * x / xs[1]))))  # bis zur zweiten Stützstelle (5) blendet die Farbe ein
+    return pal, bytes(alpha)
+
+
+def mercator_rows(lat, n):
+    """Lage von n Bildzeilen im Gitter (als Bruchteil-Index), die in Web-Mercator gleichmäßig von Nord nach Süd liegen.
+    Die Karte streckt ein Bild zwischen seinen Ecken linear in Mercator; ohne Umrechnung läge die Bildmitte rund 5 km daneben."""
+    m = lambda p: math.log(math.tan(math.pi / 4 + math.radians(p) / 2))
+    half = abs(float(lat[1] - lat[0])) / 2
+    north, south = float(lat.max()) + half, float(lat.min()) - half
+    ys = m(north) + (m(south) - m(north)) * (np.arange(n) + 0.5) / n
+    lats = np.degrees(2 * np.arctan(np.exp(ys)) - math.pi / 2)
+    return np.clip((lats - lat[0]) / (lat[-1] - lat[0]) * (len(lat) - 1), 0, len(lat) - 1)
+
+
+def resample(a, lat):
+    """Gitterwerte → Bildraster: Zeilen in Mercator-Lage, doppelte Auflösung, bilinear (weiche Kanten statt Kästchen)"""
+    ny, nx = a.shape[0] * SCALE, a.shape[1] * SCALE
+    r = mercator_rows(lat, ny)
+    c = np.clip((np.arange(nx) + 0.5) / SCALE - 0.5, 0, a.shape[1] - 1)
+    r0, c0 = np.minimum(r.astype(int), a.shape[0] - 2), np.minimum(c.astype(int), a.shape[1] - 2)
+    fr, fc = (r - r0)[:, None], (c - c0)[None, :]
+    A = a[r0][:, c0] * (1 - fc) + a[r0][:, c0 + 1] * fc
+    B = a[r0 + 1][:, c0] * (1 - fc) + a[r0 + 1][:, c0 + 1] * fc
+    return A * (1 - fr) + B * fr
+
+
+def load_dem(bbox, nx, ny, cache):
+    """Höhenmodell auf dem Bildraster (ny × nx, Zeilen in Mercator-Lage wie das Bild). bbox = (West, Süd, Ost, Nord) des Bildes.
+    Die Kacheln sind selbst in Mercator, deshalb genügt Ausschneiden und Mitteln. Ergebnis liegt in cache (npz), solange Raster und Ausschnitt gleich bleiben."""
+    key = json.dumps([[round(v, 5) for v in bbox], nx, ny, DEM_Z])
+    try:
+        z = np.load(cache)
+        if str(z['key']) == key:
+            return z['dem'].astype(np.float32)
+    except Exception:
+        pass
+    w, s, e, n = bbox
+    my = lambda lat: (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 2 ** DEM_Z
+    mx = lambda lon: (lon + 180) / 360 * 2 ** DEM_Z
+    x0, x1, y0, y1 = mx(w), mx(e), my(n), my(s)
+    tx0, tx1, ty0, ty1 = int(x0), int(x1), int(y0), int(y1)
+    M = np.zeros(((ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256), np.float32)
+    for ty in range(ty0, ty1 + 1):
+        for tx in range(tx0, tx1 + 1):
+            a = np.asarray(Image.open(io.BytesIO(get(DEM.format(z=DEM_Z, x=tx, y=ty)))).convert('RGB'), np.float32)
+            M[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
+    box = ((x0 - tx0) * 256, (y0 - ty0) * 256, (x1 - tx0) * 256, (y1 - ty0) * 256)
+    dem = np.asarray(Image.fromarray(M, 'F').resize((nx, ny), Image.BOX, box=box), np.float32)
+    np.savez_compressed(cache, key=key, dem=np.round(dem).astype(np.int16))
+    print('Höhenmodell geladen:', (tx1 - tx0 + 1) * (ty1 - ty0 + 1), 'Kacheln', flush=True)
+    return dem
+
+
+def snow_share(pr, sf, lim, dem, cell):
+    """Anteil des Niederschlags, der an jedem Bildpunkt als Schnee fällt (0 bis 1).
+    pr, sf, lim = Modellfelder der Stunde auf dem Bildraster, dem = feine Höhe, cell = Höhe der Modellzelle (geglättetes dem).
+    Der Schneeanteil des Modells sagt, wie hoch die Zelle über der Mitte der Schmelzschicht liegt; der Bildpunkt wird um seinen
+    Höhenunterschied zur Zelle verschoben. Meldet das Modell nur Schnee oder nur Regen, gibt die Schneefallgrenze den Abstand an."""
+    f = np.clip(sf / np.maximum(pr, 1e-3), 0, 1)
+    h = (f - 0.5) * MELT
+    above = cell - (lim + LIM_UP)
+    h = np.where(f > 0.98, np.maximum(h, above), np.where(f < 0.02, np.minimum(h, above), h))
+    return np.clip((h + dem - cell) / MELT + 0.5, 0, 1)
+
+
+def cell_height(dem):
+    """Höhe der 1-km-Zellen auf dem Bildraster: feines Höhenmodell blockweise gemittelt und wieder weich vergrößert"""
+    ny, nx = dem.shape
+    small = Image.fromarray(dem, 'F').resize((nx // SCALE, ny // SCALE), Image.BOX)
+    return np.asarray(small.resize((nx, ny), Image.BILINEAR), np.float32)
+
+
+def write_png(sn, rain, path):
+    """Ein Bild für Regen und Schnee aus den Summen auf dem Bildraster. → (größter Neuschnee in cm, größter Regen in mm)"""
+    # Zum Bildrand hin auslaufen lassen, damit die Karte nicht mit einer harten Kante endet
+    ny, nx = sn.shape
+    edge = np.minimum.outer(np.minimum(np.arange(ny), np.arange(ny)[::-1]), np.minimum(np.arange(nx), np.arange(nx)[::-1]))
+    fade = np.clip(edge / FADE, 0, 1)
+    sn, rain = sn * fade, rain * fade
+    is_snow = sn >= rain
+    idx = np.where(is_snow, shade(sn), np.where(shade(rain) > 0, shade(rain) + SHADES, 0)).astype(np.uint8)
+    im = Image.fromarray(idx, 'P')
+    pal, alpha = palette()
+    im.putpalette(pal + [0] * (768 - len(pal)))
+    im.save(path, optimize=True, transparency=alpha)
+    return round(float(np.where(is_snow, sn, 0).max()), 1), round(float(np.where(is_snow, 0, rain).max()), 1)
+
+
+def load_run():
+    meta = json.loads(get(API + '/metadata'))
+    run = dt.datetime.fromisoformat(meta['last_forecast_reftime'])
+    n = int(meta['forecast_length'])
+    s, w, nn, e = BBOX
+    data, times, lat, lon = {k: [] for k in PARS}, [], None, None
+    with tempfile.TemporaryDirectory() as tmp:
+        for i in range(1, n, CHUNK):
+            a, b = run + dt.timedelta(hours=i), run + dt.timedelta(hours=min(i + CHUNK - 1, n - 1))
+            for kind, par in PARS.items():
+                url = f'{API}?parameters={par}&bbox={s},{w},{nn},{e}&output_format=netcdf&forecast_offset=0&start={a:%Y-%m-%dT%H:%M}&end={b:%Y-%m-%dT%H:%M}'
+                fn = os.path.join(tmp, 'x.nc')
+                with open(fn, 'wb') as f:
+                    f.write(get(url))
+                ds = netCDF4.Dataset(fn)
+                tv = ds['time']
+                ts = [dt.datetime(*t.timetuple()[:6], tzinfo=UTC) for t in netCDF4.num2date(tv[:], tv.units)]
+                v = np.ma.filled(ds[par][:], 0).astype(np.float32)
+                lat, lon = np.array(ds['lat'][:]), np.array(ds['lon'][:])
+                ds.close()
+                data[kind].extend(np.maximum(v[k], 0) for k in range(len(ts)))
+                if kind == 'precip':
+                    times.extend(ts)
+                time.sleep(0.3)
+            print('geladen bis', b.isoformat(), flush=True)
+    return run, times, {k: np.array(v) for k, v in data.items()}, lat, lon
+
+
+def main(out):
+    os.makedirs(out, exist_ok=True)
+    old = None
+    try:
+        old = json.load(open(os.path.join(out, 'index.json')))
+    except Exception:
+        pass
+    run, times, data, lat, lon = load_run()  # rund 60 Abrufe, einige Minuten
+    if old and old.get('run') == run.isoformat() and '--force' not in sys.argv:
+        print('Lauf', run.isoformat(), 'ist schon verarbeitet, nichts zu tun')
+        return
+    iso = lambda t: t.astimezone(UTC).strftime('%Y-%m-%dT%H:%MZ')
+    half = lambda A: abs(float(A[1] - A[0])) / 2
+    bbox = [round(float(lon.min()) - half(lon), 5), round(float(lat.min()) - half(lat), 5), round(float(lon.max()) + half(lon), 5), round(float(lat.max()) + half(lat), 5)]
+    ny, nx = len(lat) * SCALE, len(lon) * SCALE
+    dem = load_dem(bbox, nx, ny, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dem.npz'))
+    # Je Stunde auf dem feinen Raster in Schnee und Regen teilen und in die Fenster (Tage, Gesamt) summieren
+    wins = windows(times)
+    acc = [[np.zeros((ny, nx), np.float32), np.zeros((ny, nx), np.float32)] for _ in range(len(wins) + 1)]
+    cell = cell_height(dem)
+    for k, t in enumerate(times):
+        pr = resample(data['precip'][k], lat)
+        if not pr.any():
+            continue
+        share = snow_share(pr, resample(data['snow'][k], lat), resample(data['lim'][k], lat), dem, cell)
+        for i, (a, b, _) in enumerate(wins):
+            if a < t <= b:
+                acc[i][0] += pr * share
+                acc[i][1] += pr * (1 - share)
+        acc[-1][0] += pr * share
+        acc[-1][1] += pr * (1 - share)
+    days = []
+    for i, (a, b, part) in enumerate(wins):
+        d = {'from': iso(a), 'to': iso(b), 'partial': part, 'img': f'day-{i}.png'}
+        d['maxSnow'], d['maxRain'] = write_png(acc[i][0], acc[i][1], os.path.join(out, d['img']))
+        days.append(d)
+    total = {'from': iso(times[0] - dt.timedelta(hours=1)), 'to': iso(times[-1]), 'img': 'sum.png'}
+    total['maxSnow'], total['maxRain'] = write_png(acc[-1][0], acc[-1][1], os.path.join(out, total['img']))
+    for f in os.listdir(out):  # Bilder früherer Läufe entfernen
+        if f.endswith('.png') and f not in {d['img'] for d in days + [total]}:
+            os.remove(os.path.join(out, f))
+    idx = {'v': 1, 'run': run.isoformat(), 'made': iso(dt.datetime.now(UTC)), 'source': 'GeoSphere Austria, nwp-v2-1h-1km, CC BY 4.0; Gelände: Terrain Tiles (Mapzen, AWS)',
+           'bbox': bbox,
+           'stops': STOPS, 'snow': SNOW, 'rain': RAIN, 'days': days, 'sum': total}
+    json.dump(idx, open(os.path.join(out, 'index.json'), 'w'), indent=1)
+    print('fertig:', len(days), 'Tage, Lauf', run.isoformat())
+
+
+if __name__ == '__main__':
+    main(sys.argv[1] if len(sys.argv) > 1 else 'snow')

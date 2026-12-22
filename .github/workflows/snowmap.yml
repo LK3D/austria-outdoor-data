@@ -4,18 +4,22 @@
 name: Niederschlagskarten
 on:
   schedule:
-    # Zweimal je Stunde nachsehen: GitHub lässt geplante Starts oft aus. Ist kein neuer Lauf da (GeoSphere rechnet alle 3 h),
-    # endet das Skript nach einem Abruf.
+    # Nur Rückfall: GitHub lässt geplante Starts oft stundenlang aus (22.12.2026: 5 h kein einziger). Den Takt gibt der Job
+    # „takt“ unten. Ist kein neuer Lauf da (GeoSphere rechnet alle 3 h), endet das Skript nach einem Abruf.
     - cron: '13,43 * * * *'
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: snowmap
 jobs:
   build:
+    concurrency: snowmap
+    outputs:
+      start: ${{ steps.zeit.outputs.start }}
     runs-on: ubuntu-latest
     timeout-minutes: 90   # der Data Hub antwortet zeitweise langsam (dann bis zu 45 Minuten) oder lehnt Verbindungen ab
     steps:
+      - id: zeit
+        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -29,3 +33,26 @@ jobs:
           git add snow scripts/dem.npz   # dem.npz = Höhenmodell, entsteht beim ersten Lauf und bleibt dann gleich
           git diff --cached --quiet || git commit -m "Niederschlagskarten $(date -u +%Y-%m-%dT%H:%MZ)"
           git push
+  # Stößt nach einer Stunde den nächsten Lauf an. Das Warten macht die Umgebung „takt“ (Settings → Environments → Wait timer 60 min),
+  # dabei läuft kein Rechner. Es wartet immer nur einer: Ein neuer Lauf ersetzt den wartenden.
+  takt:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    environment: takt
+    concurrency:
+      group: takt
+      cancel-in-progress: true
+    permissions:
+      actions: write
+    steps:
+      - name: Nächsten Lauf anstoßen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START: ${{ needs.build.outputs.start }}
+        run: |
+          # Ohne Wartezeit in der Umgebung liefe das sonst ohne Pause im Kreis
+          if [ -z "$START" ] || [ $(( $(date +%s) - START )) -lt 2400 ]; then
+            echo "::warning::Umgebung takt hat keine Wartezeit, kein Folgelauf"; exit 0
+          fi
+          gh workflow run snowmap.yml --repo "$GITHUB_REPOSITORY" --ref main

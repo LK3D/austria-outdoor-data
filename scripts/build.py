@@ -14,7 +14,7 @@ Aufruf:  python3 build.py <Zielordner>        (braucht: pip install netCDF4 nump
 Läuft alle 3 Stunden per GitHub Action im öffentlichen Daten-Repo (siehe workflow.yml und README.md).
 Abrufe: rund 60 je Lauf (Grenze des Data Hub: 240 je Stunde und 1 Mio. Datenpunkte je Abruf).
 """
-import datetime as dt, io, json, math, os, sys, tempfile, time, urllib.request
+import datetime as dt, io, json, math, os, sys, tempfile, time, urllib.error, urllib.request
 from zoneinfo import ZoneInfo
 import netCDF4, numpy as np
 from PIL import Image
@@ -36,6 +36,9 @@ MIN = 0.5      # unter diesem Wert durchsichtig
 SHADES = 16    # Farbstufen je Art im Bild (Palette); die App zeichnet das Bild weich interpoliert
 SCALE = 2      # Bildpunkte je Gitterpunkt (1 km): 2 = rund 500 m, damit Täler und Hänge getrennt bleiben
 ALPHA = 215
+# Wertebilder für die App ab 1.1: ein Graustufenbild je Zeitraum, die App färbt selbst (klare Stufen, hell/dunkel) und liest Zahlen ab.
+# Code 0 = nichts, 1..VAL_N = Neuschnee, VAL_N+1..2*VAL_N = Regen; Wert = (k / VAL_N)² * VAL_MAX in cm bzw. mm (unten fein, oben grob).
+VAL_N, VAL_MAX = 63, 200
 FADE = 48      # Breite des auslaufenden Rands in Bildpunkten
 TZ = ZoneInfo('Europe/Vienna')
 DAY_START = 7  # Uhr Ortszeit: Tageskarten laufen von 07 bis 07 Uhr
@@ -44,16 +47,23 @@ CHUNK = 3      # Stunden je Abruf (Grenze 1 Mio. Datenpunkte)
 UTC = dt.timezone.utc
 
 
-def get(url, tries=4):
-    for k in range(tries):
+def get(url, patience=20 * 60):
+    """Abruf mit Geduld: Der Data Hub lehnt Verbindungen zeitweise minutenlang ab (21./22.12.2026: drei von vier Läufen
+    brachen deshalb ab). Bis zu patience Sekunden weiter versuchen, mit wachsender Pause bis 60 s."""
+    end, k = time.monotonic() + patience, 0
+    while True:
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=120) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=60) as r:
                 return r.read()
-        except Exception as e:  # Netzfehler oder Drosselung: kurz warten, neu versuchen
-            if k == tries - 1:
+        except Exception as e:  # Netzfehler oder Drosselung
+            if isinstance(e, urllib.error.HTTPError) and e.code in (400, 404, 422):
+                raise  # falsche Anfrage, Warten hilft nicht
+            k += 1
+            wait = min(60, 5 * 2 ** (k - 1))
+            if time.monotonic() + wait > end:
                 raise
-            print('Wiederhole nach Fehler:', e, flush=True)
-            time.sleep(5 * (k + 1))
+            print(f'Versuch {k} fehlgeschlagen ({e}), weiter in {wait} s', flush=True)
+            time.sleep(wait)
 
 
 def windows(times, now_local=None):
@@ -187,9 +197,21 @@ def write_png(sn, rain, path):
     return round(float(np.where(is_snow, sn, 0).max()), 1), round(float(np.where(is_snow, 0, rain).max()), 1)
 
 
-def load_run():
+def write_values(sn, rain, path):
+    """Werte statt Farben (siehe VAL_N): die überwiegende Art je Bildpunkt, verlustfrei als WebP"""
+    is_snow = sn >= rain
+    v = np.where(is_snow, sn, rain)
+    k = np.clip(np.round(np.sqrt(np.clip(v, 0, VAL_MAX) / VAL_MAX) * VAL_N), 1, VAL_N)
+    code = np.where(v < MIN, 0, np.where(is_snow, k, k + VAL_N)).astype(np.uint8)
+    Image.fromarray(code, 'L').convert('RGB').save(path, 'WEBP', lossless=True, quality=100, method=6, exact=True)
+
+
+def load_run(done=None):
+    """Neuesten Lauf laden; ist es der schon verarbeitete (done), nichts laden und None zurückgeben"""
     meta = json.loads(get(API + '/metadata'))
     run = dt.datetime.fromisoformat(meta['last_forecast_reftime'])
+    if run.isoformat() == done:
+        return None
     n = int(meta['forecast_length'])
     s, w, nn, e = BBOX
     data, times, lat, lon = {k: [] for k in PARS}, [], None, None
@@ -222,10 +244,11 @@ def main(out):
         old = json.load(open(os.path.join(out, 'index.json')))
     except Exception:
         pass
-    run, times, data, lat, lon = load_run()  # rund 60 Abrufe, einige Minuten
-    if old and old.get('run') == run.isoformat() and '--force' not in sys.argv:
-        print('Lauf', run.isoformat(), 'ist schon verarbeitet, nichts zu tun')
+    got = load_run(old.get('run') if old and '--force' not in sys.argv else None)  # rund 60 Abrufe, einige Minuten
+    if not got:
+        print('Lauf', old['run'], 'ist schon verarbeitet, nichts zu tun')
         return
+    run, times, data, lat, lon = got
     iso = lambda t: t.astimezone(UTC).strftime('%Y-%m-%dT%H:%MZ')
     half = lambda A: abs(float(A[1] - A[0])) / 2
     bbox = [round(float(lon.min()) - half(lon), 5), round(float(lat.min()) - half(lat), 5), round(float(lon.max()) + half(lon), 5), round(float(lat.max()) + half(lat), 5)]
@@ -250,15 +273,19 @@ def main(out):
     for i, (a, b, part) in enumerate(wins):
         d = {'from': iso(a), 'to': iso(b), 'partial': part, 'img': f'day-{i}.png'}
         d['maxSnow'], d['maxRain'] = write_png(acc[i][0], acc[i][1], os.path.join(out, d['img']))
+        d['val'] = f'val-{i}.webp'
+        write_values(acc[i][0], acc[i][1], os.path.join(out, d['val']))
         days.append(d)
     total = {'from': iso(times[0] - dt.timedelta(hours=1)), 'to': iso(times[-1]), 'img': 'sum.png'}
     total['maxSnow'], total['maxRain'] = write_png(acc[-1][0], acc[-1][1], os.path.join(out, total['img']))
+    total['val'] = 'val-sum.webp'
+    write_values(acc[-1][0], acc[-1][1], os.path.join(out, total['val']))
     for f in os.listdir(out):  # Bilder früherer Läufe entfernen
-        if f.endswith('.png') and f not in {d['img'] for d in days + [total]}:
+        if f.endswith(('.png', '.webp')) and f not in {d[k] for d in days + [total] for k in ('img', 'val')}:
             os.remove(os.path.join(out, f))
     idx = {'v': 1, 'run': run.isoformat(), 'made': iso(dt.datetime.now(UTC)), 'source': 'GeoSphere Austria, nwp-v2-1h-1km, CC BY 4.0; Gelände: Terrain Tiles (Mapzen, AWS)',
            'bbox': bbox,
-           'stops': STOPS, 'snow': SNOW, 'rain': RAIN, 'days': days, 'sum': total}
+           'stops': STOPS, 'snow': SNOW, 'rain': RAIN, 'val': {'n': VAL_N, 'max': VAL_MAX}, 'days': days, 'sum': total}
     json.dump(idx, open(os.path.join(out, 'index.json'), 'w'), indent=1)
     print('fertig:', len(days), 'Tage, Lauf', run.isoformat())
 

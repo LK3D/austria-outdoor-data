@@ -1,10 +1,12 @@
 # GitHub Action für das öffentliche Daten-Repo (dort als .github/workflows/snowmap.yml ablegen, build.py daneben nach scripts/).
-# Rechnet alle 3 Stunden die Niederschlagskarten neu und legt sie im Ordner snow/ ab. Die App liest
+# Rechnet die Niederschlagskarten bei jedem neuen Lauf (alle 3 Stunden) neu und legt sie im Ordner snow/ ab. Die App liest
 # https://raw.githubusercontent.com/<Konto>/<Repo>/main/snow/index.json (Build-Variable VITE_SNOWMAP_URL = Ordneradresse).
 name: Niederschlagskarten
 on:
   schedule:
-    - cron: '25 1,4,7,10,13,16,19,22 * * *'   # UTC; die Läufe von GeoSphere (00, 03, … UTC) sind rund 1 bis 1,5 h später abrufbar
+    # Zweimal je Stunde nachsehen: GitHub lässt geplante Starts oft aus. Ist kein neuer Lauf da (GeoSphere rechnet alle 3 h),
+    # endet das Skript nach einem Abruf.
+    - cron: '13,43 * * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -12,7 +14,7 @@ concurrency: snowmap
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # der Data Hub antwortet zeitweise langsam (dann bis zu 45 Minuten)
+    timeout-minutes: 90   # der Data Hub antwortet zeitweise langsam (dann bis zu 45 Minuten) oder lehnt Verbindungen ab
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

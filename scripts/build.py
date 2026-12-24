@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Neuschnee- und Niederschlagskarten für Austria Outdoor.
 
-Holt die stündliche Prognose (Niederschlag `tp`, Schneefall `sf`, Schneefallgrenze `snowlmt`) aus dem 1-km-Modell von GeoSphere Austria
+Holt die stündliche Prognose (Niederschlag `tp`, Regen `rain`, Schneefallgrenze `snowlmt`) aus dem 1-km-Modell von GeoSphere Austria
 (Data Hub, nwp-v2-1h-1km, CC BY 4.0), summiert sie je Tag von 07 bis 07 Uhr (Europe/Vienna) und über den ganzen
 Prognosezeitraum und schreibt je Zeitraum ein kleines PNG-Bild (Neuschnee pink, Regen blau) sowie eine index.json in den Zielordner.
 
@@ -22,13 +22,17 @@ from PIL import Image
 API = 'https://dataset.api.hub.geosphere.at/v1/grid/forecast/nwp-v2-1h-1km'
 UA = 'austria-outdoor-snowmap/1 (+https://github.com/LK3D/austria-outdoor-data)'
 BBOX = (45.9, 8.9, 49.4, 17.6)  # Süd, West, Nord, Ost: Österreich mit Rand
-PARS = {'precip': 'tp', 'snow': 'sf', 'lim': 'snowlmt'}  # Niederschlag und Schneefall in kg/m² in der letzten Stunde, Schneefallgrenze in m
+PARS = {'precip': 'tp', 'rain': 'rain', 'lim': 'snowlmt'}  # Niederschlag und Regen in kg/m² in der letzten Stunde, Schneefallgrenze in m
+# Schnee ist alles, was nicht als Regen fällt (tp − rain). Nicht `sf` nehmen: Das Modell führt Schneeflocken und Graupel getrennt, und
+# `sf` enthält nur die Flocken. Der Rest galt bis 24.12.2026 als Regen, auch bei −5 °C noch ein Viertel des Niederschlags.
 DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'  # Terrain Tiles (Mapzen, AWS Open Data)
 DEM_Z = 9      # Kachelstufe des Höhenmodells (rund 200 m je Punkt), wird auf das Bildraster gemittelt
 MELT = 400     # m: Höhenspanne, über die Schnee in Regen übergeht (Schmelzschicht)
-LIM_UP = 250   # m: im Modell fällt im Mittel rund 250 m über seiner Schneefallgrenze halb Schnee, halb Regen (am Lauf 20.12.2026 nachgemessen)
-# Eine Karte für beides: Wo mindestens die Hälfte des Niederschlags als Schnee fällt, zeigt sie Neuschnee in cm (pink),
-# sonst Regen in mm (blau). 1 kg/m² Schneefall ≈ 1 cm Neuschnee (Faustregel 1:10).
+LIM_UP = 60    # m: im Modell fällt im Mittel rund 60 m über seiner Schneefallgrenze halb Schnee, halb Regen (am Lauf 23.12.2026 nachgemessen)
+# Eine Karte für beides: Neuschnee in cm (pink), sonst Regen in mm (blau). 1 kg/m² Schneefall ≈ 1 cm Neuschnee (Faustregel 1:10).
+# Fällt beides (erst Regen, dann Schnee oder umgekehrt), geht der Neuschnee vor, sobald er mindestens 1 cm und ein Fünftel des
+# Niederschlags ausmacht. Vorher gewann die größere Zahl: 20 cm Neuschnee verschwanden unter 45 mm Regen.
+SNOW_CM, SNOW_PART = 1, 0.2
 STOPS = [1, 5, 10, 20, 40, 70]          # Stützstellen der Farbverläufe (cm bzw. mm), darunter läuft die Deckkraft aus
 SNOW = ['#ffe3f1', '#fbb1d6', '#f074b4', '#d63a93', '#a4197a', '#5e0f5c']
 RAIN = ['#dcedfb', '#a9d3f5', '#62aee9', '#2f83d3', '#1c5aa8', '#123a73']
@@ -162,12 +166,17 @@ def load_dem(bbox, nx, ny, cache):
     return dem
 
 
-def snow_share(pr, sf, lim, dem, cell):
+def shows_snow(sn, rain):
+    """Zeigt der Bildpunkt Neuschnee (sonst Regen)? sn in cm, rain in mm, Summen des Zeitraums"""
+    return (sn >= rain) | ((sn >= SNOW_CM) & (sn >= SNOW_PART * (sn + rain)))
+
+
+def snow_share(pr, ra, lim, dem, cell):
     """Anteil des Niederschlags, der an jedem Bildpunkt als Schnee fällt (0 bis 1).
-    pr, sf, lim = Modellfelder der Stunde auf dem Bildraster, dem = feine Höhe, cell = Höhe der Modellzelle (geglättetes dem).
+    pr, ra, lim = Modellfelder der Stunde (Niederschlag, Regen, Schneefallgrenze) auf dem Bildraster, dem = feine Höhe, cell = Höhe der Modellzelle (geglättetes dem).
     Der Schneeanteil des Modells sagt, wie hoch die Zelle über der Mitte der Schmelzschicht liegt; der Bildpunkt wird um seinen
     Höhenunterschied zur Zelle verschoben. Meldet das Modell nur Schnee oder nur Regen, gibt die Schneefallgrenze den Abstand an."""
-    f = np.clip(sf / np.maximum(pr, 1e-3), 0, 1)
+    f = np.clip(1 - ra / np.maximum(pr, 1e-3), 0, 1)
     h = (f - 0.5) * MELT
     above = cell - (lim + LIM_UP)
     h = np.where(f > 0.98, np.maximum(h, above), np.where(f < 0.02, np.minimum(h, above), h))
@@ -188,7 +197,7 @@ def write_png(sn, rain, path):
     edge = np.minimum.outer(np.minimum(np.arange(ny), np.arange(ny)[::-1]), np.minimum(np.arange(nx), np.arange(nx)[::-1]))
     fade = np.clip(edge / FADE, 0, 1)
     sn, rain = sn * fade, rain * fade
-    is_snow = sn >= rain
+    is_snow = shows_snow(sn, rain)
     idx = np.where(is_snow, shade(sn), np.where(shade(rain) > 0, shade(rain) + SHADES, 0)).astype(np.uint8)
     im = Image.fromarray(idx, 'P')
     pal, alpha = palette()
@@ -198,8 +207,8 @@ def write_png(sn, rain, path):
 
 
 def write_values(sn, rain, path):
-    """Werte statt Farben (siehe VAL_N): die überwiegende Art je Bildpunkt, verlustfrei als WebP"""
-    is_snow = sn >= rain
+    """Werte statt Farben (siehe VAL_N): Neuschnee oder Regen je Bildpunkt, verlustfrei als WebP"""
+    is_snow = shows_snow(sn, rain)
     v = np.where(is_snow, sn, rain)
     k = np.clip(np.round(np.sqrt(np.clip(v, 0, VAL_MAX) / VAL_MAX) * VAL_N), 1, VAL_N)
     code = np.where(v < MIN, 0, np.where(is_snow, k, k + VAL_N)).astype(np.uint8)
@@ -262,7 +271,7 @@ def main(out):
         pr = resample(data['precip'][k], lat)
         if not pr.any():
             continue
-        share = snow_share(pr, resample(data['snow'][k], lat), resample(data['lim'][k], lat), dem, cell)
+        share = snow_share(pr, resample(data['rain'][k], lat), resample(data['lim'][k], lat), dem, cell)
         for i, (a, b, _) in enumerate(wins):
             if a < t <= b:
                 acc[i][0] += pr * share

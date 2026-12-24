@@ -16,7 +16,7 @@ jobs:
     outputs:
       start: ${{ steps.zeit.outputs.start }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90   # der Data Hub antwortet zeitweise langsam (dann bis zu 45 Minuten) oder lehnt Verbindungen ab
+    timeout-minutes: 90   # höchstens 25 Minuten für den Data Hub, danach das Archiv von Open-Meteo (siehe build.py)
     steps:
       - id: zeit
         run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
@@ -25,6 +25,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install netCDF4 numpy pillow
+      # Nur für den Ersatzweg über das Archiv. Feste Version; geht das Paket nicht, läuft der normale Weg weiter
+      - run: pip install omfiles==1.2.0 || echo "::warning::omfiles fehlt, kein Ersatz, falls der Data Hub ausfällt"
       - run: python3 scripts/build.py snow
       - name: Geänderte Bilder ablegen
         run: |

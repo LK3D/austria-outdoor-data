@@ -11,11 +11,12 @@ feineren Höhenmodell (Terrain Tiles, rund 500 m) nachgeführt: liegt ein Bildpu
 liegt er höher, mehr Schnee. So bleibt der Talboden blau, während der Hang darüber pink wird. Die Mengen des Modells bleiben
 im Mittel erhalten. Das Höhenmodell wird einmal geholt und neben diesem Skript abgelegt (dem.npz, rund 1,4 MB).
 
-Aufruf:  python3 build.py <Zielordner>        (braucht: pip install netCDF4 numpy pillow)
+Aufruf:  python3 build.py <Zielordner>        (braucht: pip install netCDF4 numpy pillow omfiles)
 Läuft alle 3 Stunden per GitHub Action im öffentlichen Daten-Repo (siehe workflow.yml und README.md).
+Antwortet der Data Hub nicht, kommt derselbe Lauf aus dem offenen Archiv von Open-Meteo (load_archive).
 Abrufe: rund 60 je Lauf (Grenze des Data Hub: 240 je Stunde und 1 Mio. Datenpunkte je Abruf).
 """
-import datetime as dt, io, json, math, os, sys, tempfile, time, urllib.error, urllib.request
+import datetime as dt, io, json, math, os, re, sys, tempfile, time, urllib.error, urllib.request
 from zoneinfo import ZoneInfo
 import netCDF4, numpy as np
 from PIL import Image
@@ -24,6 +25,9 @@ API = 'https://dataset.api.hub.geosphere.at/v1/grid/forecast/nwp-v2-1h-1km'
 UA = 'austria-outdoor-snowmap/1 (+https://github.com/LK3D/austria-outdoor-data)'
 BBOX = (45.9, 8.9, 49.4, 17.6)  # Süd, West, Nord, Ost: Österreich mit Rand
 PARS = {'precip': 'tp', 'rain': 'rain', 'lim': 'snowlmt'}  # Niederschlag und Regen in kg/m² in der letzten Stunde, Schneefallgrenze in m
+# Dieselben Läufe im offenen Archiv von Open-Meteo (AWS Open Data, CC BY 4.0), dort heißt das Modell C-LAEF. Eine Datei je Größe und Lauf
+ARCHIVE = 'https://openmeteo.s3.amazonaws.com/data_run/geosphere_claef_austria'
+ARCHIVE_PARS = {'precip': 'precipitation', 'rain': 'rain', 'lim': 'snowfall_height'}
 # Schnee ist alles, was nicht als Regen fällt (tp − rain). Nicht `sf` nehmen: Das Modell führt Schneeflocken und Graupel getrennt, und
 # `sf` enthält nur die Flocken. Der Rest galt bis 24.12.2026 als Regen, auch bei −5 °C noch ein Viertel des Niederschlags.
 DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'  # Terrain Tiles (Mapzen, AWS Open Data)
@@ -48,12 +52,13 @@ FADE = 48      # Breite des auslaufenden Rands in Bildpunkten
 TZ = ZoneInfo('Europe/Vienna')
 MIN_HOURS = 6  # angebrochene Tage am Anfang und Ende der Prognose nur zeigen, wenn mindestens so viele Stunden davon da sind
 CHUNK = 3      # Stunden je Abruf (Grenze 1 Mio. Datenpunkte)
+HUB_MAX = 25 * 60  # s: so lange darf der Data Hub für einen Lauf insgesamt brauchen (am 23./24.12.2026 waren es 4 bis 26 Minuten), danach das Archiv
 UTC = dt.timezone.utc
 
 
-def get(url, patience=20 * 60):
-    """Abruf mit Geduld: Der Data Hub lehnt Verbindungen zeitweise minutenlang ab (21./22.12.2026: drei von vier Läufen
-    brachen deshalb ab). Bis zu patience Sekunden weiter versuchen, mit wachsender Pause bis 60 s."""
+def get(url, patience=5 * 60):
+    """Abruf mit Geduld: Der Data Hub lehnt Verbindungen zeitweise minutenlang ab. Bis zu patience Sekunden weiter versuchen,
+    mit wachsender Pause bis 60 s."""
     end, k = time.monotonic() + patience, 0
     while True:
         try:
@@ -217,11 +222,12 @@ def write_values(sn, rain, path):
     Image.fromarray(code, 'L').convert('RGB').save(path, 'WEBP', lossless=True, quality=100, method=6, exact=True)
 
 
-def load_run(done=None):
-    """Neuesten Lauf laden; ist es der schon verarbeitete (done), nichts laden und None zurückgeben"""
+def load_hub(done):
+    """Neuester Lauf vom Data Hub der GeoSphere, None = nicht neuer als der schon verarbeitete (done)"""
+    end = time.monotonic() + HUB_MAX
     meta = json.loads(get(API + '/metadata'))
     run = dt.datetime.fromisoformat(meta['last_forecast_reftime'])
-    if run.isoformat() == done:
+    if done and run <= dt.datetime.fromisoformat(done):  # älter: Das Archiv war beim letzten Mal schon weiter
         return None
     n = int(meta['forecast_length'])
     s, w, nn, e = BBOX
@@ -230,6 +236,8 @@ def load_run(done=None):
         for i in range(1, n, CHUNK):
             a, b = run + dt.timedelta(hours=i), run + dt.timedelta(hours=min(i + CHUNK - 1, n - 1))
             for kind, par in PARS.items():
+                if time.monotonic() > end:
+                    raise TimeoutError(f'nach {HUB_MAX // 60} Minuten erst bis Stunde {i - 1}')
                 url = f'{API}?parameters={par}&bbox={s},{w},{nn},{e}&output_format=netcdf&forecast_offset=0&start={a:%Y-%m-%dT%H:%M}&end={b:%Y-%m-%dT%H:%M}'
                 fn = os.path.join(tmp, 'x.nc')
                 with open(fn, 'wb') as f:
@@ -245,7 +253,51 @@ def load_run(done=None):
                     times.extend(ts)
                 time.sleep(0.3)
             print('geladen bis', b.isoformat(), flush=True)
-    return run, times, {k: np.array(v) for k, v in data.items()}, lat, lon
+    return run, times, {k: np.array(v) for k, v in data.items()}, lat, lon, None
+
+
+def load_archive(done):
+    """Neuester Lauf aus dem Archiv von Open-Meteo, None = nicht neuer als der schon verarbeitete (done)"""
+    import omfiles  # erst hier: Fehlt das Paket oder passt es nicht mehr, geht der Weg über den Data Hub trotzdem
+    meta = json.loads(get(f'{ARCHIVE}/latest.json'))
+    run = dt.datetime.fromisoformat(meta['reference_time'])
+    if done and run <= dt.datetime.fromisoformat(done):
+        return None
+    allt = [dt.datetime.fromisoformat(t) for t in meta['valid_times']]
+    use = [i for i, t in enumerate(allt) if t > run]  # Summen beginnen mit der ersten Stunde nach dem Start des Laufs
+    if [allt[i] for i in use] != [run + dt.timedelta(hours=k + 1) for k in range(len(use))] or len(use) < 48:
+        raise ValueError('Archiv: Stunden fehlen')
+    # Eckpunkte des Gitters: BBOX[Süd, West, Nord, Ost] in crs_wkt
+    s0, w0, n0, e0 = map(float, re.search(r'BBOX\[([^\]]+)\]', meta['crs_wkt']).group(1).split(','))
+    s, w, n, e = BBOX
+    data = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for kind, name in ARCHIVE_PARS.items():
+            fn = os.path.join(tmp, 'x.om')
+            with open(fn, 'wb') as f:
+                f.write(get(f'{ARCHIVE}/{run:%Y/%m/%d/%H%M}Z/{name}.om'))
+            om = omfiles.OmFileReader(fn)
+            lat, lon = np.linspace(s0, n0, om.shape[0]), np.linspace(w0, e0, om.shape[1])
+            y, x = np.where((lat >= s) & (lat <= n))[0], np.where((lon >= w) & (lon <= e))[0]
+            v = np.moveaxis(om[int(y[0]):int(y[-1]) + 1, int(x[0]):int(x[-1]) + 1, :], 2, 0)[use]
+            om.close()
+            # Fehlt ein Wert, ist die Datei nicht vollständig: lieber die alte Karte behalten als eine mit Löchern zeigen
+            if kind != 'lim' and np.isnan(v).any():
+                raise ValueError(f'Archiv: Lücken in {name}')
+            data[kind] = np.maximum(np.nan_to_num(v), 0).astype(np.float32)
+            print('geladen:', name, 'aus dem Archiv', flush=True)
+    return run, [allt[i] for i in use], data, lat[y], lon[x], 'Open-Meteo'
+
+
+def load_run(done=None):
+    """Neuesten Lauf laden → (Lauf, Stunden, Felder, Breiten, Längen, Umweg); gibt es nichts Neueres als done, None.
+    Zuerst der Data Hub. Antwortet er nicht, das Archiv (23./24.12.2026: 13 von 45 Kartenläufen scheiterten am Data Hub, der
+    fehlende Lauf lag vollständig im Archiv). Scheitern beide, bleibt die alte Karte stehen und der Lauf ist rot."""
+    try:
+        return load_hub(done)
+    except Exception as e:
+        print(f'Data Hub: {e!r}. Weiter mit dem Archiv von Open-Meteo', flush=True)
+    return load_archive(done)
 
 
 def main(out):
@@ -257,9 +309,9 @@ def main(out):
         pass
     got = load_run(old.get('run') if old and '--force' not in sys.argv else None)  # rund 60 Abrufe, einige Minuten
     if not got:
-        print('Lauf', old['run'], 'ist schon verarbeitet, nichts zu tun')
+        print('Kein neuerer Lauf als', old['run'], 'da, nichts zu tun')
         return
-    run, times, data, lat, lon = got
+    run, times, data, lat, lon, via = got
     iso = lambda t: t.astimezone(UTC).strftime('%Y-%m-%dT%H:%MZ')
     half = lambda A: abs(float(A[1] - A[0])) / 2
     bbox = [round(float(lon.min()) - half(lon), 5), round(float(lat.min()) - half(lat), 5), round(float(lon.max()) + half(lon), 5), round(float(lat.max()) + half(lat), 5)]
@@ -297,7 +349,8 @@ def main(out):
     for f in os.listdir(out):  # Bilder früherer Läufe entfernen
         if f.endswith(('.png', '.webp')) and f not in keep:
             os.remove(os.path.join(out, f))
-    idx = {'v': 1, 'run': run.isoformat(), 'made': iso(dt.datetime.now(UTC)), 'source': 'GeoSphere Austria, nwp-v2-1h-1km, CC BY 4.0; Gelände: Terrain Tiles (Mapzen, AWS)',
+    source = 'GeoSphere Austria, nwp-v2-1h-1km' + (', über das Archiv von Open-Meteo.com' if via else '') + ', CC BY 4.0; Gelände: Terrain Tiles (Mapzen, AWS)'
+    idx = {'v': 1, 'run': run.isoformat(), 'made': iso(dt.datetime.now(UTC)), 'source': source, **({'via': via} if via else {}),
            'bbox': bbox,
            'stops': STOPS, 'snow': SNOW, 'rain': RAIN, 'val': {'n': VAL_N, 'max': VAL_MAX}, 'days': days, 'upto': list(upto.values()), 'sum': whole}
     json.dump(idx, open(os.path.join(out, 'index.json'), 'w'), indent=1)

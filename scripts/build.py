@@ -2,8 +2,9 @@
 """Neuschnee- und Niederschlagskarten für Austria Outdoor.
 
 Holt die stündliche Prognose (Niederschlag `tp`, Regen `rain`, Schneefallgrenze `snowlmt`) aus dem 1-km-Modell von GeoSphere Austria
-(Data Hub, nwp-v2-1h-1km, CC BY 4.0), summiert sie je Tag von 07 bis 07 Uhr (Europe/Vienna) und über den ganzen
-Prognosezeitraum und schreibt je Zeitraum ein kleines PNG-Bild (Neuschnee pink, Regen blau) sowie eine index.json in den Zielordner.
+(Data Hub, nwp-v2-1h-1km, CC BY 4.0), summiert sie je Kalendertag (0 bis 24 Uhr, Europe/Vienna),
+vom Beginn der Prognose bis zum Ende jedes Tages („Gesamt bis …“) und über den ganzen Zeitraum. Schreibt je Zeitraum ein Wertebild,
+für ältere App-Versionen dazu ein PNG-Bild (Neuschnee pink, Regen blau), und eine index.json in den Zielordner.
 
 Gelände: Das Modell kennt je 1-km-Zelle nur eine mittlere Höhe. Für das Bild wird der Schneeanteil je Stunde mit einem
 feineren Höhenmodell (Terrain Tiles, rund 500 m) nachgeführt: liegt ein Bildpunkt tiefer als seine Zelle, fällt dort mehr Regen,
@@ -45,8 +46,7 @@ ALPHA = 215
 VAL_N, VAL_MAX = 63, 200
 FADE = 48      # Breite des auslaufenden Rands in Bildpunkten
 TZ = ZoneInfo('Europe/Vienna')
-DAY_START = 7  # Uhr Ortszeit: Tageskarten laufen von 07 bis 07 Uhr
-MIN_HOURS = 3  # kürzere Teilfenster am Rand weglassen
+MIN_HOURS = 6  # angebrochene Tage am Anfang und Ende der Prognose nur zeigen, wenn mindestens so viele Stunden davon da sind
 CHUNK = 3      # Stunden je Abruf (Grenze 1 Mio. Datenpunkte)
 UTC = dt.timezone.utc
 
@@ -70,28 +70,20 @@ def get(url, patience=20 * 60):
             time.sleep(wait)
 
 
-def windows(times, now_local=None):
-    """Stunden (UTC, Ende des jeweiligen Stundenwerts) → Tagesfenster [(von, bis, teilweise)] von 07 bis 07 Uhr Ortszeit.
+def windows(times):
+    """Stunden (UTC, Ende des jeweiligen Stundenwerts) → Kalendertage [(von, bis, teilweise)], Mitternacht bis Mitternacht Ortszeit.
     Ein Stundenwert mit Zeit t gehört zum Fenster, wenn von < t <= bis."""
     if not times:
         return []
     first = times[0] - dt.timedelta(hours=1)
-    loc = first.astimezone(TZ)
-    start = loc.replace(hour=DAY_START, minute=0, second=0, microsecond=0)
-    if start > loc:
-        start -= dt.timedelta(days=1)
+    start = first.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     out = []
-    while True:
-        # mit Wanduhr rechnen, damit das Fenster auch bei der Zeitumstellung um 07 Uhr endet
+    while start.astimezone(UTC) < times[-1]:
+        # mit Wanduhr rechnen: bei der Zeitumstellung hat der Tag 23 oder 25 Stunden
         nxt = (start.replace(tzinfo=None) + dt.timedelta(days=1)).replace(tzinfo=TZ)
         a, b = max(start.astimezone(UTC), first), min(nxt.astimezone(UTC), times[-1])
-        if b <= a:
-            break
-        n = sum(1 for t in times if a < t <= b)
-        if n >= MIN_HOURS:
+        if sum(1 for t in times if a < t <= b) >= MIN_HOURS:
             out.append((a, b, a > start.astimezone(UTC) or b < nxt.astimezone(UTC)))
-        if nxt.astimezone(UTC) >= times[-1]:
-            break
         start = nxt
     return out
 
@@ -190,20 +182,30 @@ def cell_height(dem):
     return np.asarray(small.resize((nx, ny), Image.BILINEAR), np.float32)
 
 
-def write_png(sn, rain, path):
-    """Ein Bild für Regen und Schnee aus den Summen auf dem Bildraster. → (größter Neuschnee in cm, größter Regen in mm)"""
-    # Zum Bildrand hin auslaufen lassen, damit die Karte nicht mit einer harten Kante endet
+def faded(sn, rain):
+    """Zum Bildrand hin auslaufen lassen, damit die Karte nicht mit einer harten Kante endet"""
     ny, nx = sn.shape
     edge = np.minimum.outer(np.minimum(np.arange(ny), np.arange(ny)[::-1]), np.minimum(np.arange(nx), np.arange(nx)[::-1]))
     fade = np.clip(edge / FADE, 0, 1)
-    sn, rain = sn * fade, rain * fade
+    return sn * fade, rain * fade
+
+
+def maxima(sn, rain):
+    """Größte gezeigte Werte: maxSnow in cm, maxRain in mm"""
+    sn, rain = faded(sn, rain)
+    is_snow = shows_snow(sn, rain)
+    return {'maxSnow': round(float(np.where(is_snow, sn, 0).max()), 1), 'maxRain': round(float(np.where(is_snow, 0, rain).max()), 1)}
+
+
+def write_png(sn, rain, path):
+    """Ein Bild für Regen und Schnee aus den Summen auf dem Bildraster"""
+    sn, rain = faded(sn, rain)
     is_snow = shows_snow(sn, rain)
     idx = np.where(is_snow, shade(sn), np.where(shade(rain) > 0, shade(rain) + SHADES, 0)).astype(np.uint8)
     im = Image.fromarray(idx, 'P')
     pal, alpha = palette()
     im.putpalette(pal + [0] * (768 - len(pal)))
     im.save(path, optimize=True, transparency=alpha)
-    return round(float(np.where(is_snow, sn, 0).max()), 1), round(float(np.where(is_snow, 0, rain).max()), 1)
 
 
 def write_values(sn, rain, path):
@@ -263,38 +265,41 @@ def main(out):
     bbox = [round(float(lon.min()) - half(lon), 5), round(float(lat.min()) - half(lat), 5), round(float(lon.max()) + half(lon), 5), round(float(lat.max()) + half(lat), 5)]
     ny, nx = len(lat) * SCALE, len(lon) * SCALE
     dem = load_dem(bbox, nx, ny, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dem.npz'))
-    # Je Stunde auf dem feinen Raster in Schnee und Regen teilen und in die Fenster (Tage, Gesamt) summieren
-    wins = windows(times)
-    acc = [[np.zeros((ny, nx), np.float32), np.zeros((ny, nx), np.float32)] for _ in range(len(wins) + 1)]
+    # Je Stunde auf dem feinen Raster in Schnee und Regen teilen, in den Kalendertag und in die Summe seit Beginn zählen.
+    # Die Summe wird am Ende jedes Tages geschrieben („Gesamt bis …“). Für den ersten Tag wäre sie derselbe wie der Tag.
+    wins, begin = windows(times), times[0] - dt.timedelta(hours=1)
+    zero = lambda: [np.zeros((ny, nx), np.float32), np.zeros((ny, nx), np.float32)]
+    acc, total = [zero() for _ in wins], zero()
+    ends = {b: i for i, (a, b, _) in enumerate(wins) if a > begin and b < times[-1]}
+    upto = {}
     cell = cell_height(dem)
     for k, t in enumerate(times):
         pr = resample(data['precip'][k], lat)
-        if not pr.any():
-            continue
-        share = snow_share(pr, resample(data['rain'][k], lat), resample(data['lim'][k], lat), dem, cell)
-        for i, (a, b, _) in enumerate(wins):
-            if a < t <= b:
-                acc[i][0] += pr * share
-                acc[i][1] += pr * (1 - share)
-        acc[-1][0] += pr * share
-        acc[-1][1] += pr * (1 - share)
+        if pr.any():
+            share = snow_share(pr, resample(data['rain'][k], lat), resample(data['lim'][k], lat), dem, cell)
+            for sums in [acc[i] for i, (a, b, _) in enumerate(wins) if a < t <= b] + [total]:
+                sums[0] += pr * share
+                sums[1] += pr * (1 - share)
+        if t in ends:
+            i = ends[t]
+            upto[i] = {'from': iso(begin), 'to': iso(t), 'val': f'val-to-{i}.webp', **maxima(*total)}
+            write_values(*total, os.path.join(out, upto[i]['val']))
     days = []
     for i, (a, b, part) in enumerate(wins):
-        d = {'from': iso(a), 'to': iso(b), 'partial': part, 'img': f'day-{i}.png'}
-        d['maxSnow'], d['maxRain'] = write_png(acc[i][0], acc[i][1], os.path.join(out, d['img']))
-        d['val'] = f'val-{i}.webp'
-        write_values(acc[i][0], acc[i][1], os.path.join(out, d['val']))
+        d = {'from': iso(a), 'to': iso(b), 'partial': part, 'img': f'day-{i}.png', 'val': f'val-{i}.webp', **maxima(*acc[i])}
+        write_png(*acc[i], os.path.join(out, d['img']))
+        write_values(*acc[i], os.path.join(out, d['val']))
         days.append(d)
-    total = {'from': iso(times[0] - dt.timedelta(hours=1)), 'to': iso(times[-1]), 'img': 'sum.png'}
-    total['maxSnow'], total['maxRain'] = write_png(acc[-1][0], acc[-1][1], os.path.join(out, total['img']))
-    total['val'] = 'val-sum.webp'
-    write_values(acc[-1][0], acc[-1][1], os.path.join(out, total['val']))
+    whole = {'from': iso(begin), 'to': iso(times[-1]), 'img': 'sum.png', 'val': 'val-sum.webp', **maxima(*total)}
+    write_png(*total, os.path.join(out, whole['img']))
+    write_values(*total, os.path.join(out, whole['val']))
+    keep = {d.get(k) for d in [*days, *upto.values(), whole] for k in ('img', 'val')}
     for f in os.listdir(out):  # Bilder früherer Läufe entfernen
-        if f.endswith(('.png', '.webp')) and f not in {d[k] for d in days + [total] for k in ('img', 'val')}:
+        if f.endswith(('.png', '.webp')) and f not in keep:
             os.remove(os.path.join(out, f))
     idx = {'v': 1, 'run': run.isoformat(), 'made': iso(dt.datetime.now(UTC)), 'source': 'GeoSphere Austria, nwp-v2-1h-1km, CC BY 4.0; Gelände: Terrain Tiles (Mapzen, AWS)',
            'bbox': bbox,
-           'stops': STOPS, 'snow': SNOW, 'rain': RAIN, 'val': {'n': VAL_N, 'max': VAL_MAX}, 'days': days, 'sum': total}
+           'stops': STOPS, 'snow': SNOW, 'rain': RAIN, 'val': {'n': VAL_N, 'max': VAL_MAX}, 'days': days, 'upto': list(upto.values()), 'sum': whole}
     json.dump(idx, open(os.path.join(out, 'index.json'), 'w'), indent=1)
     print('fertig:', len(days), 'Tage, Lauf', run.isoformat())
 

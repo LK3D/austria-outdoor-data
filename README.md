@@ -11,6 +11,7 @@ Niederschlagskarten (Neuschnee und Regen) für die App „Austria Outdoor“. Ei
 ## Quellen und Lizenzen
 
 - Prognose: [GeoSphere Austria](https://data.hub.geosphere.at), Datensatz `nwp-v2-1h-1km`, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Die Bilder sind daraus berechnet (Summen, Neuschnee mit der Faustregel 1 mm = 1 cm, Schnee oder Regen mit dem Gelände verfeinert).
+- Ersatzweg, wenn der Data Hub nicht antwortet: derselbe Lauf aus dem [offenen Archiv von Open-Meteo.com](https://registry.opendata.aws/open-meteo/) auf AWS (`data_run/geosphere_claef_austria`), ebenfalls [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). In `snow/index.json` steht dann `"via": "Open-Meteo"`.
 - Höhenmodell: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, AWS): © offene Daten Österreichs – Digitales Geländemodell (DGM); EU-DEM; SRTM, GMTED2010 (USGS); ETOPO1 (NOAA).
 - Skript: MIT.
 

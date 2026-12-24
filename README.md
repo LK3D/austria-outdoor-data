@@ -3,7 +3,8 @@
 Niederschlagskarten (Neuschnee und Regen) für die App „Austria Outdoor“. Eine GitHub Action rechnet sie alle drei Stunden neu.
 
 - `snow/index.json`: Zeiträume, Lauf der Prognose, Bildausschnitt, Farben
-- `snow/day-<n>.png`, `snow/sum.png`: ein Bild je Tag (07 bis 07 Uhr, Europe/Vienna) und die Summe; Neuschnee in cm pink, Regen in mm blau
+- `snow/day-<n>.png`, `snow/sum.png`: ein Bild je Kalendertag (0 bis 24 Uhr, Europe/Vienna) und die Summe; Neuschnee in cm pink, Regen in mm blau
+- `snow/val-<n>.webp`, `snow/val-to-<n>.webp`, `snow/val-sum.webp`: Werte statt Farben je Tag, vom Beginn der Prognose bis zum Ende eines Tages und insgesamt
 - `scripts/build.py`: rechnet die Bilder, `scripts/dem.npz`: Höhenmodell auf dem Bildraster
 - `.github/workflows/snowmap.yml`: der Zeitplan
 

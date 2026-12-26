@@ -17,16 +17,16 @@
     "shortName": "43810000",
     "name": "Schneibsteinhaus",
     "operator": "LfU Bayern",
-    "date": "2026-12-26T18:00:00Z",
+    "date": "2026-12-26T19:00:00Z",
     "HS": 0.94,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/43810000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/43810000-jahr.smet"
     ],
-    "HSD_24": -0.07,
-    "HSD_48": 0.29,
+    "HSD_24": -0.08,
+    "HSD_48": 0.28,
     "HSD_72": 0.4,
-    "TA": 277.25
+    "TA": 278.95
    }
   },
   {
@@ -44,14 +44,14 @@
     "shortName": "42422000",
     "name": "Fahrenberg",
     "operator": "LfU Bayern",
-    "date": "2026-12-26T18:00:00Z",
+    "date": "2026-12-26T19:00:00Z",
     "HS": 0.63,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42422000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42422000-jahr.smet"
     ],
     "HSD_24": -0.06,
-    "HSD_48": 0.02,
+    "HSD_48": -0.01,
     "HSD_72": 0.16,
     "TA": 278.35
    }
@@ -71,16 +71,16 @@
     "shortName": "71633192",
     "name": "Seekaralm",
     "operator": "LfU Bayern",
-    "date": "2026-12-26T18:00:00Z",
+    "date": "2026-12-26T19:00:00Z",
     "HS": 0.6,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/71633192.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/71633192-jahr.smet"
     ],
     "HSD_24": -0.07,
-    "HSD_48": -0.06,
-    "HSD_72": 0.04,
-    "TA": 280.45
+    "HSD_48": -0.08,
+    "HSD_72": 0.03,
+    "TA": 280.55
    }
   },
   {
@@ -98,16 +98,16 @@
     "shortName": "42114000",
     "name": "Karwendel Marchklamm",
     "operator": "LfU Bayern",
-    "date": "2026-12-26T18:00:00Z",
-    "HS": 0.4,
+    "date": "2026-12-26T19:00:00Z",
+    "HS": 0.39,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42114000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42114000-jahr.smet"
     ],
-    "HSD_24": -0.06,
-    "HSD_48": -0.12,
-    "HSD_72": 0.06,
-    "TA": 279.65
+    "HSD_24": -0.07,
+    "HSD_48": -0.13,
+    "HSD_72": 0.05,
+    "TA": 281.25
    }
   },
   {
@@ -125,16 +125,16 @@
     "shortName": "41212000",
     "name": "Tegelberg",
     "operator": "LfU Bayern",
-    "date": "2026-12-26T18:00:00Z",
+    "date": "2026-12-26T19:00:00Z",
     "HS": 0.45,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/41212000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/41212000-jahr.smet"
     ],
     "HSD_24": -0.02,
-    "HSD_48": -0.02,
-    "HSD_72": 0.01,
-    "TA": 280.95
+    "HSD_48": -0.01,
+    "HSD_72": 0.0,
+    "TA": 281.75
    }
   },
   {
@@ -152,7 +152,7 @@
     "shortName": "42712000",
     "name": "Spitzingsee",
     "operator": "LfU Bayern",
-    "date": "2026-12-26T18:00:00Z",
+    "date": "2026-12-26T19:00:00Z",
     "HS": 0.29,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42712000.smet",
@@ -161,7 +161,7 @@
     "HSD_24": -0.01,
     "HSD_48": -0.02,
     "HSD_72": -0.01,
-    "TA": 274.45
+    "TA": 274.35
    }
   },
   {
@@ -179,7 +179,7 @@
     "shortName": "40113000",
     "name": "Hörmoos",
     "operator": "LfU Bayern",
-    "date": "2026-12-26T18:00:00Z",
+    "date": "2026-12-26T19:00:00Z",
     "HS": 0.25,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/40113000.smet",
@@ -205,7 +205,7 @@
     "shortName": "42113000",
     "name": "Kranzberg",
     "operator": "LfU Bayern",
-    "date": "2026-12-26T18:00:00Z",
+    "date": "2026-12-26T19:00:00Z",
     "HS": 0.09,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42113000.smet",
@@ -214,7 +214,7 @@
     "HSD_24": -0.03,
     "HSD_48": -0.03,
     "HSD_72": 0.0,
-    "TA": 275.85
+    "TA": 275.75
    }
   }
  ]

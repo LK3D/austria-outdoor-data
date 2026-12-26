@@ -9,7 +9,7 @@ für ältere App-Versionen dazu ein PNG-Bild (Neuschnee pink, Regen blau), und e
 Gelände: Das Modell kennt je 1-km-Zelle nur eine mittlere Höhe. Für das Bild wird der Schneeanteil je Stunde mit einem
 feineren Höhenmodell (Terrain Tiles, rund 500 m) nachgeführt: liegt ein Bildpunkt tiefer als seine Zelle, fällt dort mehr Regen,
 liegt er höher, mehr Schnee. So bleibt der Talboden blau, während der Hang darüber pink wird. Die Mengen des Modells bleiben
-im Mittel erhalten. Das Höhenmodell wird einmal geholt und neben diesem Skript abgelegt (dem.npz, rund 1,4 MB).
+im Mittel erhalten. Das Höhenmodell wird einmal geholt und neben diesem Skript abgelegt (dem.npz, rund 1,8 MB).
 
 Aufruf:  python3 build.py <Zielordner>        (braucht: pip install netCDF4 numpy pillow omfiles)
 Läuft alle 3 Stunden per GitHub Action im öffentlichen Daten-Repo (siehe workflow.yml und README.md).
@@ -23,7 +23,7 @@ from PIL import Image
 
 API = 'https://dataset.api.hub.geosphere.at/v1/grid/forecast/nwp-v2-1h-1km'
 UA = 'austria-outdoor-snowmap/1 (+https://github.com/LK3D/austria-outdoor-data)'
-BBOX = (45.9, 8.9, 49.4, 17.6)  # Süd, West, Nord, Ost: Österreich mit Rand
+BBOX = (46.05, 8.76, 50.72, 17.36)  # Süd, West, Nord, Ost: Österreich, Bayern und Südtirol mit Rand. Mit CHUNK = 3 sind das 995.000 Datenpunkte, mehr geht nicht in einen Abruf
 PARS = {'precip': 'tp', 'rain': 'rain', 'lim': 'snowlmt'}  # Niederschlag und Regen in kg/m² in der letzten Stunde, Schneefallgrenze in m
 # Dieselben Läufe im offenen Archiv von Open-Meteo (AWS Open Data, CC BY 4.0), dort heißt das Modell C-LAEF. Eine Datei je Größe und Lauf
 ARCHIVE = 'https://openmeteo.s3.amazonaws.com/data_run/geosphere_claef_austria'
@@ -48,7 +48,7 @@ ALPHA = 215
 # Wertebilder für die App ab 1.1: ein Graustufenbild je Zeitraum, die App färbt selbst (klare Stufen, hell/dunkel) und liest Zahlen ab.
 # Code 0 = nichts, 1..VAL_N = Neuschnee, VAL_N+1..2*VAL_N = Regen; Wert = (k / VAL_N)² * VAL_MAX in cm bzw. mm (unten fein, oben grob).
 VAL_N, VAL_MAX = 63, 200
-FADE = 48      # Breite des auslaufenden Rands in Bildpunkten
+FADE = 32      # Breite des auslaufenden Rands in Bildpunkten (16 km), beginnt außerhalb der drei Länder
 TZ = ZoneInfo('Europe/Vienna')
 MIN_HOURS = 6  # angebrochene Tage am Anfang und Ende der Prognose nur zeigen, wenn mindestens so viele Stunden davon da sind
 CHUNK = 3      # Stunden je Abruf (Grenze 1 Mio. Datenpunkte)

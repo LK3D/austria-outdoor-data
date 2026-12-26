@@ -1,5 +1,6 @@
-# GitHub Action für das öffentliche Daten-Repo (dort als .github/workflows/snowmap.yml ablegen, build.py daneben nach scripts/).
-# Rechnet die Niederschlagskarten bei jedem neuen Lauf (alle 3 Stunden) neu und legt sie im Ordner snow/ ab. Die App liest
+# GitHub Action für das öffentliche Daten-Repo (dort als .github/workflows/snowmap.yml ablegen, build.py und stationen.py nach scripts/).
+# Holt jede Stunde die Schneestationen in Bayern (stationen/) und rechnet die Niederschlagskarten bei jedem neuen Lauf (alle 3 Stunden) neu (snow/).
+# Die App liest https://raw.githubusercontent.com/<Konto>/<Repo>/main/stationen/bayern.geojson (fest in src/data/stations.js) und
 # https://raw.githubusercontent.com/<Konto>/<Repo>/main/snow/index.json (Build-Variable VITE_SNOWMAP_URL = Ordneradresse).
 name: Niederschlagskarten
 on:
@@ -24,6 +25,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # Zuerst die Messstationen in Bayern (eine Minute, stündlich neue Werte). Ein Fehler dort hält die Karten nicht auf
+      - name: Schneestationen Bayern
+        continue-on-error: true
+        run: |
+          python3 scripts/stationen.py stationen
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stationen
+          git diff --cached --quiet || git commit -m "Schneestationen Bayern $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push
       - run: pip install netCDF4 numpy pillow
       # Nur für den Ersatzweg über das Archiv. Feste Version; geht das Paket nicht, läuft der normale Weg weiter
       - run: pip install omfiles==1.2.0 || echo "::warning::omfiles fehlt, kein Ersatz, falls der Data Hub ausfällt"

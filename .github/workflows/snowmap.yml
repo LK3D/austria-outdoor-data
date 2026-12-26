@@ -21,7 +21,10 @@ jobs:
     steps:
       - id: zeit
         run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+      # Den neuesten Stand holen, nicht den vom Anstoßen: Wartet ein Lauf auf den davor (concurrency), hat der inzwischen etwas abgelegt, und „git push“ würde abgelehnt
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

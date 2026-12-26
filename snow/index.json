@@ -1,7 +1,7 @@
 {
  "v": 1,
- "run": "2026-12-26T00:00:00+00:00",
- "made": "2026-12-26T04:38Z",
+ "run": "2026-12-26T03:00:00+00:00",
+ "made": "2026-12-26T07:47Z",
  "source": "GeoSphere Austria, nwp-v2-1h-1km, CC BY 4.0; Gel\u00e4nde: Terrain Tiles (Mapzen, AWS)",
  "bbox": [
   8.89945,
@@ -39,13 +39,13 @@
  },
  "days": [
   {
-   "from": "2026-12-26T00:00Z",
+   "from": "2026-12-26T03:00Z",
    "to": "2026-12-26T23:00Z",
    "partial": true,
    "img": "day-0.png",
    "val": "val-0.webp",
-   "maxSnow": 31.7,
-   "maxRain": 30.4
+   "maxSnow": 18.8,
+   "maxRain": 24.2
   },
   {
    "from": "2026-12-26T23:00Z",
@@ -53,34 +53,34 @@
    "partial": false,
    "img": "day-1.png",
    "val": "val-1.webp",
-   "maxSnow": 14.9,
-   "maxRain": 13.4
+   "maxSnow": 16.2,
+   "maxRain": 12.2
   },
   {
    "from": "2026-12-27T23:00Z",
-   "to": "2026-12-28T12:00Z",
+   "to": "2026-12-28T15:00Z",
    "partial": true,
    "img": "day-2.png",
    "val": "val-2.webp",
-   "maxSnow": 25.5,
-   "maxRain": 31.6
+   "maxSnow": 35.6,
+   "maxRain": 34.5
   }
  ],
  "upto": [
   {
-   "from": "2026-12-26T00:00Z",
+   "from": "2026-12-26T03:00Z",
    "to": "2026-12-27T23:00Z",
    "val": "val-to-1.webp",
-   "maxSnow": 39.6,
-   "maxRain": 33.6
+   "maxSnow": 26.5,
+   "maxRain": 25.1
   }
  ],
  "sum": {
-  "from": "2026-12-26T00:00Z",
-  "to": "2026-12-28T12:00Z",
+  "from": "2026-12-26T03:00Z",
+  "to": "2026-12-28T15:00Z",
   "img": "sum.png",
   "val": "val-sum.webp",
-  "maxSnow": 49.6,
-  "maxRain": 38.9
+  "maxSnow": 51.6,
+  "maxRain": 41.7
  }
 }

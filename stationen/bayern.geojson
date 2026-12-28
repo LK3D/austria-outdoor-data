@@ -17,16 +17,15 @@
     "shortName": "43810000",
     "name": "Schneibsteinhaus",
     "operator": "LfU Bayern",
-    "date": "2026-12-28T13:00:00Z",
+    "date": "2026-12-28T14:00:00Z",
     "HS": 0.89,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/43810000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/43810000-jahr.smet"
     ],
     "HSD_24": -0.06,
-    "HSD_48": -0.06,
-    "HSD_72": -0.07,
-    "TA": 273.45
+    "HSD_48": -0.05,
+    "HSD_72": -0.08
    }
   },
   {

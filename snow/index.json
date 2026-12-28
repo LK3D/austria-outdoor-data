@@ -1,7 +1,7 @@
 {
  "v": 1,
- "run": "2026-12-28T15:00:00+00:00",
- "made": "2026-12-28T21:15Z",
+ "run": "2026-12-28T18:00:00+00:00",
+ "made": "2026-12-28T23:48Z",
  "source": "GeoSphere Austria, nwp-v2-1h-1km, \u00fcber das Archiv von Open-Meteo.com, CC BY 4.0; Gel\u00e4nde: Terrain Tiles (Mapzen, AWS)",
  "via": "Open-Meteo",
  "bbox": [
@@ -40,55 +40,55 @@
  },
  "days": [
   {
-   "from": "2026-12-28T15:00Z",
-   "to": "2026-12-28T23:00Z",
-   "partial": true,
-   "img": "day-0.png",
-   "val": "val-0.webp",
-   "maxSnow": 14.5,
-   "maxRain": 19.4
-  },
-  {
    "from": "2026-12-28T23:00Z",
    "to": "2026-12-29T23:00Z",
    "partial": false,
-   "img": "day-1.png",
-   "val": "val-1.webp",
-   "maxSnow": 20.5,
-   "maxRain": 16.4
+   "img": "day-0.png",
+   "val": "val-0.webp",
+   "maxSnow": 25.2,
+   "maxRain": 14.8
   },
   {
    "from": "2026-12-29T23:00Z",
    "to": "2026-12-30T23:00Z",
    "partial": false,
+   "img": "day-1.png",
+   "val": "val-1.webp",
+   "maxSnow": 22.0,
+   "maxRain": 28.4
+  },
+  {
+   "from": "2026-12-30T23:00Z",
+   "to": "2026-12-31T06:00Z",
+   "partial": true,
    "img": "day-2.png",
    "val": "val-2.webp",
-   "maxSnow": 22.5,
-   "maxRain": 25.4
+   "maxSnow": 38.1,
+   "maxRain": 53.6
   }
  ],
  "upto": [
   {
-   "from": "2026-12-28T15:00Z",
+   "from": "2026-12-28T18:00Z",
    "to": "2026-12-29T23:00Z",
-   "val": "val-to-1.webp",
-   "maxSnow": 25.0,
-   "maxRain": 29.4
+   "val": "val-to-0.webp",
+   "maxSnow": 31.1,
+   "maxRain": 21.8
   },
   {
-   "from": "2026-12-28T15:00Z",
+   "from": "2026-12-28T18:00Z",
    "to": "2026-12-30T23:00Z",
-   "val": "val-to-2.webp",
-   "maxSnow": 37.3,
-   "maxRain": 32.5
+   "val": "val-to-1.webp",
+   "maxSnow": 32.2,
+   "maxRain": 37.0
   }
  ],
  "sum": {
-  "from": "2026-12-28T15:00Z",
-  "to": "2026-12-31T03:00Z",
+  "from": "2026-12-28T18:00Z",
+  "to": "2026-12-31T06:00Z",
   "img": "sum.png",
   "val": "val-sum.webp",
-  "maxSnow": 42.5,
-  "maxRain": 53.1
+  "maxSnow": 54.6,
+  "maxRain": 70.5
  }
 }

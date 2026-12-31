@@ -17,16 +17,16 @@
     "shortName": "43810000",
     "name": "Schneibsteinhaus",
     "operator": "LfU Bayern",
-    "date": "2026-12-31T18:00:00Z",
-    "HS": 0.88,
+    "date": "2026-12-31T21:00:00Z",
+    "HS": 0.87,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/43810000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/43810000-jahr.smet"
     ],
-    "HSD_24": 0.03,
-    "HSD_48": 0.01,
-    "HSD_72": 0.0,
-    "TA": 267.75
+    "HSD_24": 0.02,
+    "HSD_48": 0.0,
+    "HSD_72": -0.01,
+    "TA": 267.45
    }
   },
   {
@@ -44,16 +44,16 @@
     "shortName": "42422000",
     "name": "Fahrenberg",
     "operator": "LfU Bayern",
-    "date": "2026-12-31T18:00:00Z",
+    "date": "2026-12-31T21:00:00Z",
     "HS": 0.75,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42422000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42422000-jahr.smet"
     ],
-    "HSD_24": 0.12,
+    "HSD_24": 0.11,
     "HSD_48": 0.1,
-    "HSD_72": 0.08,
-    "TA": 269.25
+    "HSD_72": 0.1,
+    "TA": 268.25
    }
   },
   {
@@ -71,16 +71,16 @@
     "shortName": "71633192",
     "name": "Seekaralm",
     "operator": "LfU Bayern",
-    "date": "2026-12-31T18:00:00Z",
-    "HS": 0.67,
+    "date": "2026-12-31T20:00:00Z",
+    "HS": 0.68,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/71633192.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/71633192-jahr.smet"
     ],
-    "HSD_24": 0.07,
-    "HSD_48": 0.09,
-    "HSD_72": 0.05,
-    "TA": 270.05
+    "HSD_24": 0.09,
+    "HSD_48": 0.1,
+    "HSD_72": 0.06,
+    "TA": 269.25
    }
   },
   {
@@ -98,16 +98,16 @@
     "shortName": "42114000",
     "name": "Karwendel Marchklamm",
     "operator": "LfU Bayern",
-    "date": "2026-12-31T18:00:00Z",
+    "date": "2026-12-31T21:00:00Z",
     "HS": 0.43,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42114000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42114000-jahr.smet"
     ],
-    "HSD_24": 0.02,
-    "HSD_48": 0.06,
+    "HSD_24": 0.03,
+    "HSD_48": 0.07,
     "HSD_72": 0.05,
-    "TA": 269.55
+    "TA": 268.65
    }
   },
   {
@@ -125,7 +125,7 @@
     "shortName": "41212000",
     "name": "Tegelberg",
     "operator": "LfU Bayern",
-    "date": "2026-12-31T18:00:00Z",
+    "date": "2026-12-31T21:00:00Z",
     "HS": 0.64,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/41212000.smet",
@@ -133,8 +133,8 @@
     ],
     "HSD_24": 0.22,
     "HSD_48": 0.21,
-    "HSD_72": 0.26,
-    "TA": 267.35
+    "HSD_72": 0.21,
+    "TA": 267.75
    }
   },
   {
@@ -152,16 +152,16 @@
     "shortName": "42712000",
     "name": "Spitzingsee",
     "operator": "LfU Bayern",
-    "date": "2026-12-31T18:00:00Z",
-    "HS": 0.29,
+    "date": "2026-12-31T21:00:00Z",
+    "HS": 0.28,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42712000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42712000-jahr.smet"
     ],
-    "HSD_24": 0.02,
-    "HSD_48": 0.01,
+    "HSD_24": 0.01,
+    "HSD_48": 0.0,
     "HSD_72": 0.0,
-    "TA": 271.45
+    "TA": 270.35
    }
   },
   {
@@ -179,15 +179,15 @@
     "shortName": "40113000",
     "name": "Hörmoos",
     "operator": "LfU Bayern",
-    "date": "2026-12-31T18:00:00Z",
+    "date": "2026-12-31T21:00:00Z",
     "HS": 0.29,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/40113000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/40113000-jahr.smet"
     ],
-    "HSD_24": 0.06,
+    "HSD_24": 0.05,
     "HSD_48": 0.03,
-    "HSD_72": 0.01
+    "HSD_72": 0.02
    }
   },
   {
@@ -205,7 +205,7 @@
     "shortName": "42113000",
     "name": "Kranzberg",
     "operator": "LfU Bayern",
-    "date": "2026-12-31T18:00:00Z",
+    "date": "2026-12-31T21:00:00Z",
     "HS": 0.13,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42113000.smet",
@@ -214,7 +214,7 @@
     "HSD_24": 0.05,
     "HSD_48": 0.04,
     "HSD_72": 0.03,
-    "TA": 269.65
+    "TA": 268.35
    }
   }
  ]

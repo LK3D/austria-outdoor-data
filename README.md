@@ -10,6 +10,7 @@ Niederschlagskarten (Neuschnee und Regen) und Schneestationen in Bayern für die
 - `stationen/<Nummer>.smet`, `stationen/<Nummer>-jahr.smet`: Schneehöhe (m) und Lufttemperatur (K) je Stunde, sieben Tage und 13 Monate, Zeiten in UTC
 - `scripts/stationen.py`: holt die Stationen
 - `.github/workflows/snowmap.yml`: der Zeitplan
+- `docs/datenschutz.html`: Datenschutzerklärung der App, über GitHub Pages (Branch `main`, Ordner `/docs`) unter https://lk3d.github.io/austria-outdoor-data/datenschutz.html. Kopie von `public/datenschutz.html` aus dem App-Repo, nur dort ändern und hierher kopieren
 
 ## Quellen und Lizenzen
 

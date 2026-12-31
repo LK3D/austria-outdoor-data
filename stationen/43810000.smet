@@ -10,7 +10,6 @@ tz = 0
 source = Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de (CC BY 4.0), bearbeitet
 fields = timestamp HS TA
 [DATA]
-2026-12-24T19:00:00Z 0.660 271.75
 2026-12-24T20:00:00Z 0.680 271.85
 2026-12-24T21:00:00Z 0.720 271.85
 2026-12-24T22:00:00Z 0.750 271.65
@@ -177,3 +176,4 @@ fields = timestamp HS TA
 2026-12-31T15:00:00Z 0.890 268.35
 2026-12-31T16:00:00Z 0.880 267.75
 2026-12-31T17:00:00Z 0.880 267.55
+2026-12-31T18:00:00Z 0.880 267.75

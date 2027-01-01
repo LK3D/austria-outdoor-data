@@ -58,12 +58,16 @@ jobs:
         run: |
           [ -f stunden/prognose.json ] || exit 0   # beim allerersten Mal fehlt noch der Ausschnitt, dann unten
           python3 scripts/stunden.py stunden roh && bash scripts/ablegen.sh stunden
-      - run: python3 scripts/build.py snow stunden
+      - name: Niederschlagskarten
+        id: karten
+        run: python3 scripts/build.py snow stunden
       - name: Stundenbilder mit der neuen Prognose
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/stunden.py stunden roh && bash scripts/ablegen.sh stunden
+      # Auch wenn bei den Stundenbildern etwas schiefging: Die Tageskarten hängen nicht davon ab
       - name: Geänderte Bilder ablegen
+        if: ${{ !cancelled() && steps.karten.outcome == 'success' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -1,7 +1,7 @@
 {
  "v": 1,
  "run": "2027-01-01T09:00:00+00:00",
- "made": "2027-01-01T14:05Z",
+ "made": "2027-01-01T16:06Z",
  "source": "GeoSphere Austria, nwp-v2-1h-1km, \u00fcber das Archiv von Open-Meteo.com, CC BY 4.0; Gel\u00e4nde: Terrain Tiles (Mapzen, AWS)",
  "via": "Open-Meteo",
  "bbox": [
@@ -38,6 +38,7 @@
   "n": 63,
   "max": 200
  },
+ "hours": "../../stunden/",
  "days": [
   {
    "from": "2027-01-01T09:00Z",

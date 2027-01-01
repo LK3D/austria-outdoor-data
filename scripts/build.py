@@ -11,7 +11,10 @@ feineren Höhenmodell (Terrain Tiles, rund 500 m) nachgeführt: liegt ein Bildpu
 liegt er höher, mehr Schnee. So bleibt der Talboden blau, während der Hang darüber pink wird. Die Mengen des Modells bleiben
 im Mittel erhalten. Das Höhenmodell wird einmal geholt und neben diesem Skript abgelegt (dem.npz, rund 1,8 MB).
 
-Aufruf:  python3 build.py <Zielordner>        (braucht: pip install netCDF4 numpy pillow omfiles)
+Dazu Bilder für die zwei Regler der App (1 km, zweiter Ordner, Namen in prognose.json): eines je Stunde und alle 3 Stunden die Summe
+vom Beginn bis dahin. Das Gemessene davor und die gemeinsame index.json macht stunden.py.
+
+Aufruf:  python3 build.py <Zielordner> [<Ordner der Stundenbilder>]        (braucht: pip install netCDF4 numpy pillow omfiles)
 Läuft alle 3 Stunden per GitHub Action im öffentlichen Daten-Repo (siehe workflow.yml und README.md).
 Antwortet der Data Hub nicht, kommt derselbe Lauf aus dem offenen Archiv von Open-Meteo (load_archive).
 Abrufe: rund 60 je Lauf (Grenze des Data Hub: 240 je Stunde und 1 Mio. Datenpunkte je Abruf).
@@ -48,6 +51,10 @@ ALPHA = 215
 # Wertebilder für die App ab 1.1: ein Graustufenbild je Zeitraum, die App färbt selbst (klare Stufen, hell/dunkel) und liest Zahlen ab.
 # Code 0 = nichts, 1..VAL_N = Neuschnee, VAL_N+1..2*VAL_N = Regen; Wert = (k / VAL_N)² * VAL_MAX in cm bzw. mm (unten fein, oben grob).
 VAL_N, VAL_MAX = 63, 200
+# Dasselbe für eine einzelne Stunde: feiner, weil dort schon 0,1 mm zählen. NO_DATA = hier gibt es keinen Wert (nur bei Gemessenem, stunden.py)
+HOUR_N, HOUR_MAX, NO_DATA = 100, 80, 255
+SUM_STEP = 3   # Stunden zwischen zwei Summen am Regler, gezählt ab Mitternacht Ortszeit
+HOURS_AT = '../../stunden/'  # wo die Stundenbilder liegen, von der Adresse dieser index.json aus: eigener Branch „stunden“ (workflow.yml)
 FADE = 32      # Breite des auslaufenden Rands in Bildpunkten (16 km), beginnt außerhalb der drei Länder
 TZ = ZoneInfo('Europe/Vienna')
 MIN_HOURS = 6  # angebrochene Tage am Anfang und Ende der Prognose nur zeigen, wenn mindestens so viele Stunden davon da sind
@@ -213,13 +220,46 @@ def write_png(sn, rain, path):
     im.save(path, optimize=True, transparency=alpha)
 
 
-def write_values(sn, rain, path):
-    """Werte statt Farben (siehe VAL_N): Neuschnee oder Regen je Bildpunkt, verlustfrei als WebP"""
-    is_snow = shows_snow(sn, rain)
-    v = np.where(is_snow, sn, rain)
-    k = np.clip(np.round(np.sqrt(np.clip(v, 0, VAL_MAX) / VAL_MAX) * VAL_N), 1, VAL_N)
-    code = np.where(v < MIN, 0, np.where(is_snow, k, k + VAL_N)).astype(np.uint8)
+def write_codes(v, is_snow, path, n, top, low, gap=None):
+    """Werte statt Farben (siehe VAL_N), verlustfrei als WebP. low = ab hier zählt ein Wert, gap = Bildpunkte ohne Daten"""
+    k = np.clip(np.round(np.sqrt(np.clip(v, 0, top) / top) * n), 1, n)
+    code = np.where(v < low, 0, np.where(is_snow, k, k + n)).astype(np.uint8)
+    if gap is not None:
+        code[gap] = NO_DATA
     Image.fromarray(code, 'L').convert('RGB').save(path, 'WEBP', lossless=True, quality=100, method=6, exact=True)
+
+
+def write_values(sn, rain, path, gap=None):
+    """Neuschnee oder Regen je Bildpunkt, Summe eines Zeitraums"""
+    is_snow = shows_snow(sn, rain)
+    write_codes(np.where(is_snow, sn, rain), is_snow, path, VAL_N, VAL_MAX, MIN, gap)
+
+
+def small(a):
+    """Halbe Auflösung (1 km): Ein Regler lädt viele Bilder"""
+    return a.reshape(a.shape[0] // SCALE, SCALE, a.shape[1] // SCALE, SCALE).mean((1, 3))
+
+
+def small_gap(gap):
+    return None if gap is None else small(gap.astype(np.float32)) > 0.5
+
+
+def sum_stop(t):
+    """Hält der Regler der Summen zu dieser Zeit? 0, 3, 6 … 21 Uhr Ortszeit"""
+    return t.astimezone(TZ).hour % SUM_STEP == 0
+
+
+def write_sum(sn, rain, path, gap=None):
+    """Summe für den Regler, gleiche Werte wie write_values → größte Werte"""
+    write_values(small(sn), small(rain), path, small_gap(gap))
+    return maxima(sn, rain) if gap is None else maxima(np.where(gap, 0, sn), np.where(gap, 0, rain))
+
+
+def write_hour(sn, rain, path, gap=None):
+    """Eine Stunde, das größere von Schnee und Regen: In einer Stunde fällt selten beides"""
+    sn, rain = small(sn), small(rain)
+    # Die Menge ist die ganze der Stunde: Im Schmelzbereich halb Schnee, halb Regen sähe sonst wie ein trockener Streifen zwischen beiden aus
+    write_codes(sn + rain, sn >= rain, path, HOUR_N, HOUR_MAX, 0.1, small_gap(gap))
 
 
 def load_hub(done):
@@ -300,13 +340,17 @@ def load_run(done=None):
     return load_archive(done)
 
 
-def main(out):
+def main(out, hours=None):
     os.makedirs(out, exist_ok=True)
+    if hours:
+        os.makedirs(hours, exist_ok=True)
     old = None
     try:
         old = json.load(open(os.path.join(out, 'index.json')))
     except Exception:
         pass
+    if hours and not os.path.exists(os.path.join(hours, 'prognose.json')):
+        old = None  # noch keine Bilder für die Regler: den Lauf noch einmal rechnen
     got = load_run(old.get('run') if old and '--force' not in sys.argv else None)  # rund 60 Abrufe, einige Minuten
     if not got:
         print('Kein neuerer Lauf als', old['run'], 'da, nichts zu tun')
@@ -323,15 +367,22 @@ def main(out):
     zero = lambda: [np.zeros((ny, nx), np.float32), np.zeros((ny, nx), np.float32)]
     acc, total = [zero() for _ in wins], zero()
     ends = {b: i for i, (a, b, _) in enumerate(wins) if a > begin and b < times[-1]}
-    upto = {}
+    upto, single, stops = {}, [], []
     cell = cell_height(dem)
     for k, t in enumerate(times):
         pr = resample(data['precip'][k], lat)
+        share = np.zeros_like(pr)
         if pr.any():
             share = snow_share(pr, resample(data['rain'][k], lat), resample(data['lim'][k], lat), dem, cell)
             for sums in [acc[i] for i, (a, b, _) in enumerate(wins) if a < t <= b] + [total]:
                 sums[0] += pr * share
                 sums[1] += pr * (1 - share)
+        if hours:
+            single.append({'t': iso(t), 'val': f'f-{run:%m%d%H}-{t:%m%d%H}.webp'})
+            write_hour(pr * share, pr * (1 - share), os.path.join(hours, single[-1]['val']))
+            if sum_stop(t) or t == times[-1]:
+                f = f'g-{run:%m%d%H}-{t:%m%d%H}.webp'
+                stops.append({'from': iso(begin), 'to': iso(t), 'val': f, **write_sum(*total, os.path.join(hours, f))})
         if t in ends:
             i = ends[t]
             upto[i] = {'from': iso(begin), 'to': iso(t), 'val': f'val-to-{i}.webp', **maxima(*total)}
@@ -352,10 +403,13 @@ def main(out):
     source = 'GeoSphere Austria, nwp-v2-1h-1km' + (', über das Archiv von Open-Meteo.com' if via else '') + ', CC BY 4.0; Gelände: Terrain Tiles (Mapzen, AWS)'
     idx = {'v': 1, 'run': run.isoformat(), 'made': iso(dt.datetime.now(UTC)), 'source': source, **({'via': via} if via else {}),
            'bbox': bbox,
-           'stops': STOPS, 'snow': SNOW, 'rain': RAIN, 'val': {'n': VAL_N, 'max': VAL_MAX}, 'days': days, 'upto': list(upto.values()), 'sum': whole}
+           'stops': STOPS, 'snow': SNOW, 'rain': RAIN, 'val': {'n': VAL_N, 'max': VAL_MAX}, **({'hours': HOURS_AT} if hours else {}), 'days': days, 'upto': list(upto.values()), 'sum': whole}
     json.dump(idx, open(os.path.join(out, 'index.json'), 'w'), indent=1)
+    if hours:  # zuletzt: Nennt die Liste ein Bild, liegt es schon da
+        json.dump({'run': run.isoformat(), **({'via': via} if via else {}), 'bbox': bbox, 'hours': single, 'sums': stops}, open(os.path.join(hours, 'prognose.json'), 'w'), indent=1)
     print('fertig:', len(days), 'Tage, Lauf', run.isoformat())
 
 
 if __name__ == '__main__':
-    main(sys.argv[1] if len(sys.argv) > 1 else 'snow')
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    main(args[0] if args else 'snow', args[1] if len(args) > 1 else None)

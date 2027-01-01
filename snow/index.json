@@ -1,7 +1,7 @@
 {
  "v": 1,
- "run": "2027-01-01T15:00:00+00:00",
- "made": "2027-01-01T19:58Z",
+ "run": "2027-01-01T18:00:00+00:00",
+ "made": "2027-01-01T23:24Z",
  "source": "GeoSphere Austria, nwp-v2-1h-1km, \u00fcber das Archiv von Open-Meteo.com, CC BY 4.0; Gel\u00e4nde: Terrain Tiles (Mapzen, AWS)",
  "via": "Open-Meteo",
  "bbox": [
@@ -41,55 +41,55 @@
  "hours": "../../stunden/",
  "days": [
   {
-   "from": "2027-01-01T15:00Z",
-   "to": "2027-01-01T23:00Z",
-   "partial": true,
-   "img": "day-0.png",
-   "val": "val-0.webp",
-   "maxSnow": 34.6,
-   "maxRain": 31.6
-  },
-  {
    "from": "2027-01-01T23:00Z",
    "to": "2027-01-02T23:00Z",
    "partial": false,
-   "img": "day-1.png",
-   "val": "val-1.webp",
-   "maxSnow": 158.5,
-   "maxRain": 119.1
+   "img": "day-0.png",
+   "val": "val-0.webp",
+   "maxSnow": 159.2,
+   "maxRain": 131.2
   },
   {
    "from": "2027-01-02T23:00Z",
    "to": "2027-01-03T23:00Z",
    "partial": false,
+   "img": "day-1.png",
+   "val": "val-1.webp",
+   "maxSnow": 47.1,
+   "maxRain": 4.6
+  },
+  {
+   "from": "2027-01-03T23:00Z",
+   "to": "2027-01-04T06:00Z",
+   "partial": true,
    "img": "day-2.png",
    "val": "val-2.webp",
-   "maxSnow": 52.0,
-   "maxRain": 3.8
+   "maxSnow": 7.4,
+   "maxRain": 0.0
   }
  ],
  "upto": [
   {
-   "from": "2027-01-01T15:00Z",
+   "from": "2027-01-01T18:00Z",
    "to": "2027-01-02T23:00Z",
-   "val": "val-to-1.webp",
-   "maxSnow": 186.4,
-   "maxRain": 148.7
+   "val": "val-to-0.webp",
+   "maxSnow": 184.0,
+   "maxRain": 163.2
   },
   {
-   "from": "2027-01-01T15:00Z",
+   "from": "2027-01-01T18:00Z",
    "to": "2027-01-03T23:00Z",
-   "val": "val-to-2.webp",
-   "maxSnow": 196.9,
-   "maxRain": 148.7
+   "val": "val-to-1.webp",
+   "maxSnow": 195.5,
+   "maxRain": 163.2
   }
  ],
  "sum": {
-  "from": "2027-01-01T15:00Z",
-  "to": "2027-01-04T03:00Z",
+  "from": "2027-01-01T18:00Z",
+  "to": "2027-01-04T06:00Z",
   "img": "sum.png",
   "val": "val-sum.webp",
-  "maxSnow": 196.9,
-  "maxRain": 148.7
+  "maxSnow": 195.5,
+  "maxRain": 163.2
  }
 }

@@ -1,5 +1,6 @@
-# GitHub Action für das öffentliche Daten-Repo (dort als .github/workflows/snowmap.yml ablegen, build.py und stationen.py nach scripts/).
-# Holt jede Stunde die Schneestationen in Bayern (stationen/) und rechnet die Niederschlagskarten bei jedem neuen Lauf (alle 3 Stunden) neu (snow/).
+# GitHub Action für das öffentliche Daten-Repo (dort als .github/workflows/snowmap.yml ablegen, build.py, stunden.py, stationen.py und ablegen.sh nach scripts/).
+# Holt jede Stunde die Schneestationen in Bayern (stationen/) und den gemessenen Niederschlag (Branch „stunden“) und rechnet die Niederschlagskarten bei jedem neuen Lauf (alle 3 Stunden) neu (snow/).
+# Die Stundenbilder liegen in einem eigenen Branch mit einem einzigen Commit, der jedes Mal ersetzt wird: Jede Stunde kommen neue dazu, im Verlauf von main würde das Repo schnell riesig.
 # Die App liest https://raw.githubusercontent.com/<Konto>/<Repo>/main/stationen/bayern.geojson (fest in src/data/stations.js) und
 # https://raw.githubusercontent.com/<Konto>/<Repo>/main/snow/index.json (Build-Variable VITE_SNOWMAP_URL = Ordneradresse).
 name: Niederschlagskarten
@@ -41,7 +42,27 @@ jobs:
       - run: pip install netCDF4 numpy pillow
       # Nur für den Ersatzweg über das Archiv. Feste Version; geht das Paket nicht, läuft der normale Weg weiter
       - run: pip install omfiles==1.2.0 || echo "::warning::omfiles fehlt, kein Ersatz, falls der Data Hub ausfällt"
-      - run: python3 scripts/build.py snow
+      - name: Stundenbilder vom letzten Mal holen
+        run: git clone --quiet --depth 1 --branch stunden "https://github.com/$GITHUB_REPOSITORY" stunden || { rm -rf stunden; git init --quiet -b stunden stunden; }
+      # Rohwerte der Messung (rund 12 MB für drei Tage). Fehlen sie, holt stunden.py sie neu, das dauert einige Minuten
+      - uses: actions/cache@v4
+        with:
+          path: roh
+          key: inca-${{ github.run_id }}
+          restore-keys: inca-
+      # Zuerst das Gemessene: Auf die Prognose muss es nicht warten, die kann bis zu 25 Minuten dauern
+      - name: Gemessener Niederschlag
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f stunden/prognose.json ] || exit 0   # beim allerersten Mal fehlt noch der Ausschnitt, dann unten
+          python3 scripts/stunden.py stunden roh && bash scripts/ablegen.sh stunden
+      - run: python3 scripts/build.py snow stunden
+      - name: Stundenbilder mit der neuen Prognose
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/stunden.py stunden roh && bash scripts/ablegen.sh stunden
       - name: Geänderte Bilder ablegen
         run: |
           git config user.name "github-actions[bot]"

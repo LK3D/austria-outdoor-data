@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Gemessener Niederschlag je Stunde für den Regler „Stündlich“ der Niederschlagskarte, dazu die Tagessumme von gestern.
+"""Gemessener Niederschlag für die Regler der Niederschlagskarte: je Stunde („Stündlich“) und als Summe bis jetzt („Summen“).
 
 Quelle ist INCA von GeoSphere Austria (Data Hub, inca-v1-1h-1km, CC BY 4.0): Messstationen und Wetterradar, zusammengerechnet auf ein
 1-km-Raster, jede Stunde neu. Ob es als Schnee oder Regen fiel, sagt das Radar nicht. Das rechnet das Skript aus der Temperatur der
 Stunde und der Höhe des Bildpunkts, mit derselben Formel wie die Vorhersage der App (snowShare in src/data/newsnow.js).
 
-Schreibt m-<Zeit>.webp je Stunde, gestern-<Datum>.webp und index.json; die Stunden der Prognose stehen in prognose.json (build.py).
+Schreibt m-<Zeit>.webp je Stunde, s-<Ende>-<Beginn>.webp je Summe (Beginn alle 3 Stunden, Ende = letzte gemessene Stunde) und index.json;
+die Bilder der Prognose stehen in prognose.json (build.py).
 Rohwerte der letzten Tage bleiben in einem eigenen Ordner (in der Action über actions/cache), jeder Lauf holt nur, was fehlt, und die
 letzten drei Stunden neu, falls die GeoSphere sie noch nachbessert. --neu zeichnet auch fertige Bilder noch einmal.
 
@@ -84,20 +85,17 @@ class Raster:
         return (a[r, c] * (1 - fc) + a[r, c + 1] * fc) * (1 - fr) + (a[r + 1, c] * (1 - fc) + a[r + 1, c + 1] * fc) * fr
 
 
-def span(end):
-    """Letzte gemessene Stunde → Beginn und Ende des gestrigen Tages (Ortszeit) und alle Stunden, die gebraucht werden: BACK für den Regler und der ganze gestrige Tag"""
-    day = (end.astimezone(B.TZ) - H / 2).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)  # Mitternacht gehört noch zum Tag davor
-    y0, y1 = ((day - dt.timedelta(days=d)).replace(tzinfo=B.TZ).astimezone(UTC) for d in (1, 0))
-    first = min(end - (BACK - 1) * H, y0 + H)
-    return y0, y1, [first + i * H for i in range(int((end - first) / H) + 1)]
+def hours_to(end):
+    """Die Stunden (jeweils ihr Ende), die der Regler bis zur letzten gemessenen zeigt"""
+    return [end - i * H for i in range(BACK - 1, -1, -1)]
 
 
 def main(out, raw, until=None):
     os.makedirs(raw, exist_ok=True)
     fc = json.load(open(os.path.join(out, 'prognose.json')))  # Ausschnitt und Stunden der Prognose; build.py läuft beim ersten Mal davor
     try:
-        end = until or dt.datetime.fromisoformat(json.loads(B.get(API + '/metadata', PATIENCE))['end_time'])
-        y0, y1, want = span(end)
+        end = last = until or dt.datetime.fromisoformat(json.loads(B.get(API + '/metadata', PATIENCE))['end_time'])
+        want = hours_to(end)
         miss = [t for t in want if not os.path.exists(os.path.join(raw, name(t) + '.npz')) or t > end - AGAIN * H]
         new = 0
         while miss:
@@ -108,11 +106,13 @@ def main(out, raw, until=None):
     except Exception as e:
         # Mit dem weitermachen, was da ist: Die Prognose kann trotzdem neu sein
         print(f'::warning::INCA nicht erreichbar: {e!r}', flush=True)
-        have = sorted(glob.glob(os.path.join(raw, '2*.npz')))
-        if not have:
-            raise
-        end = dt.datetime.strptime(os.path.basename(have[-1])[:10], '%Y%m%d%H').replace(tzinfo=UTC)
-        y0, y1, want = span(end)
+        last = until
+    # Die letzte Stunde, die wirklich da ist: Fehlt die neueste noch oder hat sie Lücken, enden Regler und Summen eine davor
+    have = [t for t in (dt.datetime.strptime(os.path.basename(f)[:10], '%Y%m%d%H').replace(tzinfo=UTC) for f in glob.glob(os.path.join(raw, '2*.npz'))) if not last or t <= last]
+    if not have:
+        raise SystemExit('keine Messwerte da')
+    end = max(have)
+    want = hours_to(end)
     z = np.load(os.path.join(raw, 'gitter.npz'))
     dem = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dem.npz'))
     if json.loads(str(dem['key']))[0] != [round(v, 5) for v in fc['bbox']]:
@@ -120,35 +120,31 @@ def main(out, raw, until=None):
     dem = dem['dem'].astype(np.float32)
     ny, nx = dem.shape
     at, off = Raster(fc['bbox'], nx, ny, z['lat'], z['lon']), dem - B.cell_height(dem)
-    hours, total, count = [], [np.zeros((ny, nx), np.float32), np.zeros((ny, nx), np.float32)], 0
-    for t in want:
+    hours, sums, zero = [], [], lambda: np.zeros((ny, nx), np.float32)
+    total, whole = [zero(), zero()], True
+    for t in reversed(want):  # rückwärts: So wächst die Summe „von damals bis jetzt“ mit jeder Stunde
         fn = os.path.join(raw, name(t) + '.npz')
         if not os.path.exists(fn):
+            whole = False  # ab hier fehlte etwas in der Summe
             continue
-        img, settled = os.path.join(out, f'm-{name(t)}.webp'), t <= end - AGAIN * H
-        if t > end - BACK * H:
-            hours.append({'t': iso(t), 'val': os.path.basename(img)})
-        if not y0 < t <= y1 and settled and os.path.exists(img) and '--neu' not in sys.argv:
-            continue  # steht schon da und ändert sich nicht mehr
         d = np.load(fn)
         pr = at(d['rr'].astype(np.float32) / 100)
         share = 1 / (1 + np.exp(np.clip((at(d['t2'].astype(np.float32) / 10) - WET * off - MELT) / WIDTH, -30, 30)))
         sn, ra = pr * share, pr * (1 - share)
-        if y0 < t <= y1:
-            total[0] += sn
-            total[1] += ra
-            count += 1
-        if t > end - BACK * H:
+        img, settled = os.path.join(out, f'm-{name(t)}.webp'), t <= end - AGAIN * H
+        hours.insert(0, {'t': iso(t), 'val': os.path.basename(img)})
+        if not settled or not os.path.exists(img) or '--neu' in sys.argv:  # sonst steht es schon da und ändert sich nicht mehr
             B.write_hour(sn, ra, img, at.gap)
+        total[0] += sn
+        total[1] += ra
+        if whole and B.sum_stop(t - H):
+            f = f's-{name(end)}-{name(t - H)}.webp'
+            sums.insert(0, {'from': iso(t - H), 'to': iso(end), 'val': f, **B.write_sum(*total, os.path.join(out, f), at.gap)})
     idx = {'v': 1, 'made': iso(dt.datetime.now(UTC)), 'source': 'GeoSphere Austria, inca-v1-1h-1km (gemessen) und nwp-v2-1h-1km (Prognose), CC BY 4.0; Gelände: Terrain Tiles (Mapzen, AWS)',
            'bbox': fc['bbox'], 'val': {'n': B.HOUR_N, 'max': B.HOUR_MAX}, 'measured': hours,
-           'run': fc['run'], **({'via': fc['via']} if fc.get('via') else {}), 'forecast': fc['hours']}
-    if count == round((y1 - y0) / H):  # nur der vollständige Tag, sonst fehlte etwas in der Summe
-        f = f'gestern-{y0.astimezone(B.TZ):%Y%m%d}.webp'
-        B.write_values(*total, os.path.join(out, f), at.gap)
-        total = [np.where(at.gap, 0, x) for x in total]
-        idx['yesterday'] = {'from': iso(y0), 'to': iso(y1), 'val': f, **B.maxima(*total)}
-    vals = lambda j: {h['val'] for h in [*j.get('measured', []), *j.get('forecast', []), *([j['yesterday']] if j.get('yesterday') else [])]}
+           'run': fc['run'], **({'via': fc['via']} if fc.get('via') else {}), 'forecast': fc['hours'],
+           'sums': {'val': {'n': B.VAL_N, 'max': B.VAL_MAX}, 'measured': sums, 'forecast': fc.get('sums', [])}}
+    vals = lambda j: {h['val'] for k in (j, j.get('sums', {})) for h in [*k.get('measured', []), *k.get('forecast', [])]}
     try:
         was = json.load(open(os.path.join(out, 'index.json')))
     except Exception:
@@ -165,7 +161,7 @@ def main(out, raw, until=None):
     for f in glob.glob(os.path.join(raw, '2*.npz')):
         if os.path.basename(f)[:10] < name(want[0]):
             os.remove(f)
-    print('fertig:', len(hours), 'Stunden gemessen,', len(fc['hours']), 'Stunden Prognose,', 'mit' if 'yesterday' in idx else 'ohne', 'gestern')
+    print('fertig:', len(hours), 'Stunden gemessen,', len(fc['hours']), 'Stunden Prognose,', len(sums), 'Summen')
 
 
 if __name__ == '__main__':

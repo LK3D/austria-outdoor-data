@@ -5,8 +5,8 @@ Niederschlagskarten (Neuschnee und Regen) und Schneestationen in Bayern für die
 - `snow/index.json`: Zeiträume, Lauf der Prognose, Bildausschnitt, Farben
 - `snow/day-<n>.png`, `snow/sum.png`: ein Bild je Kalendertag (0 bis 24 Uhr, Europe/Vienna) und die Summe; Neuschnee in cm pink, Regen in mm blau
 - `snow/val-<n>.webp`, `snow/val-to-<n>.webp`, `snow/val-sum.webp`: Werte statt Farben je Tag, vom Beginn der Prognose bis zum Ende eines Tages und insgesamt
-- Branch `stunden`: ein Bild je Stunde, 48 Stunden zurück gemessen (`m-…`), danach Prognose (`f-…`), dazu die gemessene Summe von gestern und `index.json`. Immer nur ein Commit, wird stündlich ersetzt (`scripts/ablegen.sh`)
-- `scripts/stunden.py`: rechnet die gemessenen Stunden
+- Branch `stunden`: ein Bild je Stunde, 48 Stunden zurück gemessen (`m-…`), danach Prognose (`f-…`), dazu alle 3 Stunden eine Summe (gemessen bis jetzt `s-…`, Prognose `g-…`) und `index.json`. Immer nur ein Commit, wird stündlich ersetzt (`scripts/ablegen.sh`)
+- `scripts/stunden.py`: rechnet die gemessenen Stunden und Summen
 - `scripts/build.py`: rechnet die Bilder, `scripts/dem.npz`: Höhenmodell auf dem Bildraster
 - `stationen/bayern.geojson`: acht Schneestationen in Bayern mit letztem Wert und Änderung über 24, 48 und 72 Stunden
 - `stationen/<Nummer>.smet`, `stationen/<Nummer>-jahr.smet`: Schneehöhe (m) und Lufttemperatur (K) je Stunde, sieben Tage und 13 Monate, Zeiten in UTC

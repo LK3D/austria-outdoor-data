@@ -17,16 +17,16 @@
     "shortName": "43810000",
     "name": "Schneibsteinhaus",
     "operator": "LfU Bayern",
-    "date": "2027-01-02T13:00:00Z",
-    "HS": 0.86,
+    "date": "2027-01-02T15:00:00Z",
+    "HS": 0.87,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/43810000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/43810000-jahr.smet"
     ],
-    "HSD_24": 0.01,
-    "HSD_48": 0.01,
-    "HSD_72": 0.01,
-    "TA": 267.75
+    "HSD_24": 0.02,
+    "HSD_48": -0.02,
+    "HSD_72": 0.02,
+    "TA": 266.95
    }
   },
   {
@@ -44,16 +44,16 @@
     "shortName": "42422000",
     "name": "Fahrenberg",
     "operator": "LfU Bayern",
-    "date": "2027-01-02T13:00:00Z",
+    "date": "2027-01-02T15:00:00Z",
     "HS": 0.71,
     "dataURLs": [
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42422000.smet",
      "https://raw.githubusercontent.com/LK3D/austria-outdoor-data/main/stationen/42422000-jahr.smet"
     ],
-    "HSD_24": 0.0,
-    "HSD_48": -0.02,
-    "HSD_72": 0.09,
-    "TA": 270.45
+    "HSD_24": -0.01,
+    "HSD_48": -0.05,
+    "HSD_72": 0.07,
+    "TA": 269.15
    }
   },
   {

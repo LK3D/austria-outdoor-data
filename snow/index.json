@@ -1,9 +1,8 @@
 {
  "v": 1,
- "run": "2027-01-01T21:00:00+00:00",
- "made": "2027-01-02T01:50Z",
- "source": "GeoSphere Austria, nwp-v2-1h-1km, \u00fcber das Archiv von Open-Meteo.com, CC BY 4.0; Gel\u00e4nde: Terrain Tiles (Mapzen, AWS)",
- "via": "Open-Meteo",
+ "run": "2027-01-02T00:00:00+00:00",
+ "made": "2027-01-02T05:02Z",
+ "source": "GeoSphere Austria, nwp-v2-1h-1km, CC BY 4.0; Gel\u00e4nde: Terrain Tiles (Mapzen, AWS)",
  "bbox": [
   8.76445,
   46.0485,
@@ -41,13 +40,13 @@
  "hours": "../../stunden/",
  "days": [
   {
-   "from": "2027-01-01T23:00Z",
+   "from": "2027-01-02T00:00Z",
    "to": "2027-01-02T23:00Z",
-   "partial": false,
+   "partial": true,
    "img": "day-0.png",
    "val": "val-0.webp",
-   "maxSnow": 149.9,
-   "maxRain": 136.5
+   "maxSnow": 199.2,
+   "maxRain": 205.8
   },
   {
    "from": "2027-01-02T23:00Z",
@@ -55,41 +54,34 @@
    "partial": false,
    "img": "day-1.png",
    "val": "val-1.webp",
-   "maxSnow": 46.4,
-   "maxRain": 4.6
+   "maxSnow": 40.6,
+   "maxRain": 8.1
   },
   {
    "from": "2027-01-03T23:00Z",
-   "to": "2027-01-04T09:00Z",
+   "to": "2027-01-04T12:00Z",
    "partial": true,
    "img": "day-2.png",
    "val": "val-2.webp",
-   "maxSnow": 12.5,
+   "maxSnow": 16.1,
    "maxRain": 0.0
   }
  ],
  "upto": [
   {
-   "from": "2027-01-01T21:00Z",
-   "to": "2027-01-02T23:00Z",
-   "val": "val-to-0.webp",
-   "maxSnow": 166.4,
-   "maxRain": 159.1
-  },
-  {
-   "from": "2027-01-01T21:00Z",
+   "from": "2027-01-02T00:00Z",
    "to": "2027-01-03T23:00Z",
    "val": "val-to-1.webp",
-   "maxSnow": 178.1,
-   "maxRain": 159.1
+   "maxSnow": 213.1,
+   "maxRain": 206.0
   }
  ],
  "sum": {
-  "from": "2027-01-01T21:00Z",
-  "to": "2027-01-04T09:00Z",
+  "from": "2027-01-02T00:00Z",
+  "to": "2027-01-04T12:00Z",
   "img": "sum.png",
   "val": "val-sum.webp",
-  "maxSnow": 178.1,
-  "maxRain": 159.1
+  "maxSnow": 213.1,
+  "maxRain": 206.0
  }
 }
